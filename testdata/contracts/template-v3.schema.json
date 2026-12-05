@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "M0 v1.0: frozen template spec, schema version 3",
+  "description": "Publication metadata is outside spec. Publishers and workers must also check unique step IDs, the deployed model and tool allowlists, and resource and time ceilings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "modelProfile", "steps"],
+  "properties": {
+    "schemaVersion": { "const": 3 },
+    "modelProfile": { "$ref": "#/definitions/id" },
+    "steps": {
+      "type": "array", "minItems": 1, "maxItems": 64,
+      "items": { "$ref": "#/definitions/step" }
+    }
+  },
+  "definitions": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "toolAllowlist", "resources", "timeoutSec", "checks", "failurePolicy"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "toolAllowlist": {
+          "type": "array", "maxItems": 64, "uniqueItems": true,
+          "items": { "$ref": "#/definitions/id" }
+        },
+        "resources": {
+          "type": "object", "additionalProperties": false,
+          "required": ["cpuMillicores", "memoryMiB"],
+          "properties": {
+            "cpuMillicores": { "type": "integer", "minimum": 1 },
+            "memoryMiB": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "timeoutSec": { "type": "integer", "minimum": 1 },
+        "checks": {
+          "type": "array", "minItems": 1, "maxItems": 64,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["command", "expectedExitCode"],
+            "properties": {
+              "command": {
+                "description": "Executable followed by arguments, taken only from the published template.",
+                "type": "array", "minItems": 1, "maxItems": 128,
+                "items": { "type": "string", "minLength": 1, "pattern": "\\S" }
+              },
+              "expectedExitCode": { "type": "integer", "minimum": 0, "maximum": 255 }
+            }
+          }
+        },
+        "failurePolicy": { "const": "stop" }
+      }
+    }
+  }
+}

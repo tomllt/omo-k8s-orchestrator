@@ -1,0 +1,28 @@
+# Lightweight Kubernetes Control Plane image for omo task scheduling & lifecycle management
+FROM oven/bun:1.4-debian AS runtime
+WORKDIR /app
+
+RUN groupadd -g 1000 omo || true \
+  && useradd -m -u 1000 -g 1000 -s /bin/bash omo || true \
+  && chown -R 1000:1000 /app
+
+COPY --chown=1000:1000 package.json tsconfig.json ./
+COPY --chown=1000:1000 src/shared ./src/shared
+COPY --chown=1000:1000 src/orchestrator ./src/orchestrator
+
+USER 1000:1000
+
+ENV PORT=8090 \
+    HOST=0.0.0.0 \
+    K8S_NAMESPACE=omo-system \
+    WORKER_IMAGE=omo-senpi-worker:latest \
+    WORKER_PORT=8080 \
+    DEFAULT_EXECUTION_TIMEOUT_SEC=300 \
+    DEFAULT_IDLE_TIMEOUT_SEC=30
+
+EXPOSE 8090
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=3s --retries=3 \
+  CMD bun -e 'fetch("http://127.0.0.1:"+(process.env.PORT||"8090")+"/healthz").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
+
+CMD ["bun", "run", "src/orchestrator/main.ts"]

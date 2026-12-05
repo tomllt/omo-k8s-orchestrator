@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: omo-worker-ingress-restriction
+  namespace: omo-system
+spec:
+  podSelector:
+    matchLabels:
+      app: omo-worker
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: omo-orchestrator
+      ports:
+        - protocol: TCP
+          port: 8080

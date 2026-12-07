@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -217,6 +218,29 @@ func TestControlPlaneAutoMigrateIsIdempotent(t *testing.T) {
 		t.Fatalf("second newControlPlane() error = %v, want nil (schema already present must be skipped)", err)
 	}
 	stop()
+}
+
+// TestSplitStatements pins the Postgres apply path: the signed DDL must split
+// into one statement per table and must not split inside a quoted literal.
+func TestSplitStatements(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join("..", "..", "..", "db", "migrations", "0001_init.sql"))
+	if err != nil {
+		t.Fatalf("read postgres DDL: %v", err)
+	}
+	var tables int
+	for _, stmt := range splitStatements(string(script)) {
+		if strings.Contains(strings.ToUpper(stmt), "CREATE TABLE ") {
+			tables++
+		}
+	}
+	if tables != 15 {
+		t.Fatalf("CREATE TABLE statements = %d, want 15 (the signed core table set)", tables)
+	}
+
+	parts := splitStatements("SELECT ';'; SELECT 1")
+	if len(parts) != 2 {
+		t.Fatalf("quoted semicolon produced %d statements, want 2: %q", len(parts), parts)
+	}
 }
 
 // TestControlPlaneWithoutDatabase pins the startup gate: a config with no

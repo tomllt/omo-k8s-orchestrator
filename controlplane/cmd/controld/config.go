@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"strings"
 )
@@ -24,6 +23,10 @@ var errProductionRequiresPostgres = errors.New("ENVIRONMENT=production requires 
 // AUTO_MIGRATE=1 names no MIGRATIONS_FILE.
 const defaultMigrationsFile = "db/migrations/sqlite/0001_init.sql"
 
+// defaultPostgresMigrationsFile is the authoritative Postgres DDL applied
+// when AUTO_MIGRATE=1 names no MIGRATIONS_FILE on a postgres DATABASE_URL.
+const defaultPostgresMigrationsFile = "db/migrations/0001_init.sql"
+
 // startConfig is the validated startup configuration: where the server
 // listens, the database handle the product API is served from, the
 // dependency /readyz probe, the handle release for shutdown, the DDL to
@@ -39,16 +42,15 @@ type startConfig struct {
 	workerToken    string
 }
 
-// AUTO_MIGRATE=1 names the DDL to apply on a sqlite database: MIGRATIONS_FILE
-// wins, then the default SQLite migration. A postgres URL is logged as not
-// yet wired for auto-migration and left untouched.
+// AUTO_MIGRATE=1 names the DDL to apply: MIGRATIONS_FILE wins, then the
+// dialect's authoritative script. Postgres gets the signed Postgres DDL, the
+// SQLite test fixture stays the SQLite default.
 func autoMigrationsFile(driver string) string {
 	if os.Getenv("AUTO_MIGRATE") != "1" {
 		return ""
 	}
-	if driver != "sqlite" {
-		slog.Warn("AUTO_MIGRATE=1 with a postgres DATABASE_URL; auto-migration is not wired yet, apply db/migrations/0001_init.sql out of band")
-		return ""
+	if driver == "postgres" {
+		return envOr("MIGRATIONS_FILE", defaultPostgresMigrationsFile)
 	}
 	return envOr("MIGRATIONS_FILE", defaultMigrationsFile)
 }

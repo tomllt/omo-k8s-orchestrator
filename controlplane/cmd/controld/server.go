@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/admission"
@@ -82,11 +84,81 @@ func applyMigrations(cfg *startConfig) error {
 	if err != nil {
 		return err
 	}
-	if _, err := cfg.db.ExecContext(ctx, string(script)); err != nil {
+	if cfg.driver == "postgres" {
+		// A prepared statement carries one command, so the multi-statement
+		// DDL script is split and each statement is executed in order.
+		for _, stmt := range splitStatements(string(script)) {
+			if _, err := cfg.db.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("apply %q: %w", firstLine(stmt), err)
+			}
+		}
+	} else if _, err := cfg.db.ExecContext(ctx, string(script)); err != nil {
 		return err
 	}
 	slog.Info("auto-migration applied", "file", cfg.migrationsFile)
 	return nil
+}
+
+// splitStatements splits a SQL script on semicolons outside single-quoted
+// literals and line comments, dropping blank and comment-only fragments. The
+// signed DDL uses no dollar-quoted bodies or semicolons inside literals, so a
+// linear scan is sufficient and keeps the apply path dependency-free.
+func splitStatements(script string) []string {
+	var (
+		stmt    strings.Builder
+		stmts   []string
+		inQuote bool
+	)
+	for i := 0; i < len(script); i++ {
+		ch := script[i]
+		switch {
+		case ch == '\'':
+			inQuote = !inQuote
+			stmt.WriteByte(ch)
+		case ch == '-' && !inQuote && i+1 < len(script) && script[i+1] == '-':
+			end := strings.IndexByte(script[i:], '\n')
+			if end < 0 {
+				i = len(script)
+				break
+			}
+			i += end
+			stmt.WriteByte('\n')
+		case ch == ';' && !inQuote:
+			if s := stripLeadingComments(stmt.String()); s != "" {
+				stmts = append(stmts, s)
+			}
+			stmt.Reset()
+		default:
+			stmt.WriteByte(ch)
+		}
+	}
+	if s := stripLeadingComments(stmt.String()); s != "" {
+		stmts = append(stmts, s)
+	}
+	return stmts
+}
+
+// stripLeadingComments drops leading blank and comment-only lines so a
+// fragment that carried only a comment is not executed as a statement.
+func stripLeadingComments(fragment string) string {
+	lines := strings.Split(fragment, "\n")
+	for len(lines) > 0 {
+		trimmed := strings.TrimSpace(lines[0])
+		if trimmed == "" || strings.HasPrefix(trimmed, "--") {
+			lines = lines[1:]
+			continue
+		}
+		break
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// firstLine trims a statement to its first line for a compact error message.
+func firstLine(stmt string) string {
+	if idx := strings.IndexByte(stmt, '\n'); idx >= 0 {
+		return strings.TrimSpace(stmt[:idx])
+	}
+	return stmt
 }
 
 // newControlPlane wires the served control plane: the auth service wrapping

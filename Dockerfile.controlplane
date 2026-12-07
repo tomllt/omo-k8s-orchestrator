@@ -1,0 +1,13 @@
+# syntax=docker/dockerfile:1.7
+FROM golang:1.23.6-alpine AS builder
+WORKDIR /src/controlplane
+COPY controlplane/go.mod controlplane/go.sum ./
+RUN go mod download
+COPY controlplane/ ./
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -buildid=" -o /out/controld ./cmd/controld
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=builder /out/controld /usr/local/bin/controld
+USER nonroot:nonroot
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/controld"]

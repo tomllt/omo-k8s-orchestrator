@@ -1,0 +1,11 @@
+{
+  "version": "1.0",
+  "description": "Single authoritative baseline metric thresholds for M4 drills and rollout gates (Task 142 & Task 147)",
+  "maxFailureRate": 0.05,
+  "maxQueueP95Ms": 30000,
+  "maxStartP95Ms": 45000,
+  "maxRunP95Ms": 600000,
+  "maxExternalP95Ms": 30000,
+  "minRecoveryDrillPassRate": 1.0,
+  "minCrossProjectDenialRate": 1.0
+}

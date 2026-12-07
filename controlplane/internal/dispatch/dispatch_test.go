@@ -2,6 +2,7 @@ package dispatch_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -69,6 +70,43 @@ func seedDispatchDB(t *testing.T, taskID string) *testdb.DB {
 	_, _ = db.Handle.Exec(`INSERT INTO projects (id, name, org, trust_domain) VALUES ('prj_d', 'Disp', 'org', 'example.test')`)
 	_, _ = db.Handle.Exec(`INSERT INTO tasks (id, project_id, status, template_id, template_version, template_hash) VALUES (?, 'prj_d', 'queued', 'tpl1', 'v1', 'h1')`, taskID)
 	return db
+}
+
+// H1: when the task already left 'queued' (the cancel command won the race), revocation
+// must not report a task transition it did not perform: it returns ErrStateConflict, keeps
+// the task untouched, and still revokes the attempt so the launch stays blocked.
+func TestRevokeQueuedDispatchLostRaceReturnsStateConflict(t *testing.T) {
+	db := seedDispatchDB(t, "tsk_h1")
+	pods := newFakePodClient()
+	disp := dispatch.NewDispatcher(db.Handle, events.NewBroker(), pods)
+	ctx := context.Background()
+	if _, err := disp.CommitLaunchIntent(ctx, "tsk_h1", "att_h1", "omo-worker:v1"); err != nil {
+		t.Fatalf("commit intent: %v", err)
+	}
+	if _, err := db.Handle.Exec(`UPDATE tasks SET status = 'cancelled', version = 1 WHERE id = 'tsk_h1'`); err != nil {
+		t.Fatalf("cancel task: %v", err)
+	}
+
+	err := disp.RevokeQueuedDispatch(ctx, "tsk_h1", "att_h1")
+	if !errors.Is(err, dispatch.ErrStateConflict) {
+		t.Fatalf("a lost race must return ErrStateConflict, got %v", err)
+	}
+	var taskStatus, attStatus string
+	var version int64
+	var termReason sql.NullString
+	if err := db.Handle.QueryRow(`SELECT status, terminal_reason, version FROM tasks WHERE id = 'tsk_h1'`).Scan(&taskStatus, &termReason, &version); err != nil {
+		t.Fatalf("load task: %v", err)
+	}
+	_ = db.Handle.QueryRow(`SELECT status FROM attempts WHERE id = 'att_h1'`).Scan(&attStatus)
+	if taskStatus != "cancelled" || termReason.Valid || version != 1 || attStatus != "launch_failed" {
+		t.Fatalf("lost race must leave the task to the winner and revoke the attempt: task=%s/%s v=%d att=%s", taskStatus, termReason.String, version, attStatus)
+	}
+	if _, err := disp.SendCreateOrRecover(ctx, "tsk_h1", "att_h1"); !errors.Is(err, dispatch.ErrDispatchRevoked) {
+		t.Fatalf("revoked attempt must never be sent: %v", err)
+	}
+	if pods.createCalls != 0 {
+		t.Fatalf("create requests = %d, want 0", pods.createCalls)
+	}
 }
 
 // Task 12: attempt + fence + launch_intent + attempt_launching are committed BEFORE any create request.

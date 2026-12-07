@@ -177,10 +177,18 @@ func (s *Server) handlePostCommand(w http.ResponseWriter, r *http.Request, calle
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 				return
 			}
-			if _, err := tx.ExecContext(r.Context(), `
+			res, err := tx.ExecContext(r.Context(), `
 				UPDATE tasks SET status = 'cancelled', terminal_reason = 'cancelled', version = version + 1
-				WHERE id = ? AND version = ?`, taskID, taskVersion); err != nil {
+				WHERE id = ? AND version = ?`, taskID, taskVersion)
+			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+				return
+			}
+			if affected, _ := res.RowsAffected(); affected != 1 {
+				// H1: the version read above is stale; another writer moved the task first.
+				writeError(w, contract.CodeStateConflict,
+					fmt.Sprintf("Task version changed: cancel was issued against stale version %d", taskVersion),
+					map[string]any{"expectedVersion": taskVersion})
 				return
 			}
 			if _, err := tx.ExecContext(r.Context(), `UPDATE repo_locks SET released_at = ? WHERE task_id = ? AND released_at IS NULL`, now, taskID); err != nil {
@@ -258,10 +266,18 @@ func (s *Server) handlePostCommand(w http.ResponseWriter, r *http.Request, calle
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 				return
 			}
-			if _, err := tx.ExecContext(r.Context(), `
+			res, err := tx.ExecContext(r.Context(), `
 				UPDATE tasks SET status = 'cancel_requested', version = version + 1
-				WHERE id = ? AND version = ?`, taskID, taskVersion); err != nil {
+				WHERE id = ? AND version = ?`, taskID, taskVersion)
+			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+				return
+			}
+			if affected, _ := res.RowsAffected(); affected != 1 {
+				// H1: the version read above is stale; another writer moved the task first.
+				writeError(w, contract.CodeStateConflict,
+					fmt.Sprintf("Task version changed: cancel was issued against stale version %d", taskVersion),
+					map[string]any{"expectedVersion": taskVersion})
 				return
 			}
 			if _, err := events.Append(r.Context(), tx, contract.TaskEvent{
@@ -287,6 +303,16 @@ func (s *Server) handlePostCommand(w http.ResponseWriter, r *http.Request, calle
 					},
 				},
 			}); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+				return
+			}
+			// H1: audit the running -> cancel_requested transition with its commandId, mirroring the queued branch.
+			detail, _ := json.Marshal(map[string]any{"from": "running", "to": "cancel_requested", "commandId": cmdID})
+			if _, err := tx.ExecContext(r.Context(), `
+				INSERT INTO audit_log (actor, actor_role, project_id, task_id, action, command_id, outcome, at, detail)
+				VALUES (?, 'member', ?, ?, 'task_cancel_requested', ?, 'recorded', ?, ?)`,
+				caller.UserID, projectID, taskID, cmdID, now, string(detail),
+			); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 				return
 			}
@@ -528,9 +554,16 @@ func RejectCancelAndRevertToRunning(ctx context.Context, db *sql.DB, broker *eve
 		rejectReason, now, cmdID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(rctx(ctx), `UPDATE tasks SET status = 'running', version = version + 1 WHERE id = ? AND version = ?`,
-		taskID, taskVersion); err != nil {
+	res, err := tx.ExecContext(rctx(ctx), `UPDATE tasks SET status = 'running', version = version + 1 WHERE id = ? AND version = ?`,
+		taskID, taskVersion)
+	if err != nil {
 		return err
+	}
+	// H1: the version-locked UPDATE matching zero rows means the task moved on; the
+	// deferred rollback discards the command state change so no event describes
+	// a transition that never happened.
+	if affected, _ := res.RowsAffected(); affected != 1 {
+		return fmt.Errorf("%w: task %s cancel_requested -> running at version %d matched %d rows", store.ErrVersionConflict, taskID, taskVersion, affected)
 	}
 
 	var attPtr *string

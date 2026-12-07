@@ -23,6 +23,10 @@ var (
 	ErrPodAlreadyExists = errors.New("dispatch: pod already exists")
 	// ErrDispatchRevoked is returned when cancellation committed before send.
 	ErrDispatchRevoked = errors.New("dispatch: launch revoked before create send")
+	// ErrStateConflict is returned by RevokeQueuedDispatch when the task left
+	// 'queued' before its status-locked UPDATE ran: the attempt is still
+	// revoked, but this caller did not perform the task transition.
+	ErrStateConflict = errors.New("dispatch: task state changed before revocation")
 )
 
 // PodRecord models a cluster Pod observed or created by the dispatcher.
@@ -211,8 +215,21 @@ func (d *Dispatcher) RevokeQueuedDispatch(ctx context.Context, taskID, attemptID
 	if err := store.TransitionAttemptWithFence(ctx, tx, taskID, attemptID, fence, contract.AttemptStatusLaunchFailed); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET status = 'cancelled', terminal_reason = 'dispatch_cancelled', version = version + 1 WHERE id = ? AND status = 'queued'`, taskID); err != nil {
+	res, err := tx.ExecContext(ctx, `UPDATE tasks SET status = 'cancelled', terminal_reason = 'dispatch_cancelled', version = version + 1 WHERE id = ? AND status = 'queued'`, taskID)
+	if err != nil {
 		return err
+	}
+	// H1: zero rows means another writer (the queued cancel command) moved the
+	// task off 'queued' first. The attempt revocation above still commits so the
+	// launch stays blocked; the sentinel tells the caller this path did not
+	// transition the task.
+	if affected, err := res.RowsAffected(); err != nil {
+		return err
+	} else if affected != 1 {
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: task %s", ErrStateConflict, taskID)
 	}
 	return tx.Commit()
 }

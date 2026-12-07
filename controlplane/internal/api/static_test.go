@@ -147,8 +147,8 @@ func TestStaticHosting(t *testing.T) {
 	t.Run("path traversal cannot escape the build directory", func(t *testing.T) {
 		for _, p := range []string{"/../secret", "/assets/../../secret", "/%2e%2e/secret"} {
 			rec := do(t, h, "GET", p)
-			if rec.Code != 200 || !strings.Contains(rec.Body.String(), indexMarker) {
-				t.Fatalf("%s = %d %q, want SPA fallback", p, rec.Code, rec.Body.String())
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("%s = %d %q, want 404", p, rec.Code, rec.Body.String())
 			}
 		}
 	})
@@ -169,18 +169,39 @@ func TestStaticHosting(t *testing.T) {
 		}
 	})
 
-	t.Run("serves the real console build when present", func(t *testing.T) {
-		dist := filepath.Join("..", "..", "..", "console", "dist")
-		if _, err := os.Stat(filepath.Join(dist, "index.html")); err != nil {
-			t.Skip("console/dist not built")
+	t.Run("serves a built console from disk", func(t *testing.T) {
+		dist := filepath.Join(t.TempDir(), "console", "dist")
+		if err := os.MkdirAll(filepath.Join(dist, "assets"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		const asset = "assets/app-9b2d7e1a.js"
+		const bundle = "console.log('disk bundle')"
+		for name, content := range map[string]string{
+			"index.html":    indexMarker + `<script type="module" src="/` + asset + `"></script>`,
+			asset:           bundle,
+			"../secret.txt": "outside the console build",
+		} {
+			if err := os.WriteFile(filepath.Join(dist, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		real, err := api.NewStaticHandler(os.DirFS(dist))
 		if err != nil {
 			t.Fatalf("api.NewStaticHandler(real dist): %v", err)
 		}
-		rec := do(t, real, "GET", "/projects/p1/tasks/t1")
-		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "<div id=\"root\">") {
-			t.Fatalf("real dist fallback = %d %q", rec.Code, rec.Body.String())
+		for _, route := range []string{"/", "/projects/p1/tasks/t1"} {
+			rec := do(t, real, "GET", route)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), asset) || !strings.Contains(rec.Body.String(), indexMarker) {
+				t.Errorf("%s = %d %q, want console index", route, rec.Code, rec.Body.String())
+			}
+		}
+		rec := do(t, real, "GET", "/"+asset)
+		if rec.Code != http.StatusOK || rec.Body.String() != bundle || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+			t.Errorf("hashed asset = %d %q, headers %v", rec.Code, rec.Body.String(), rec.Header())
+		}
+		rec = do(t, real, "GET", "/%2e%2e/secret.txt")
+		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "outside the console build") {
+			t.Errorf("traversal = %d %q, want 404 without the file", rec.Code, rec.Body.String())
 		}
 	})
 }

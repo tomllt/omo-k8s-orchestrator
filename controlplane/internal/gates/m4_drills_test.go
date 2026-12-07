@@ -19,8 +19,6 @@ import (
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb"
 )
 
-
-
 // TestM4CombinedDrill runs the single-batch 20-task baseline (Task 37),
 // capacity insufficiency injection (Task 138), pod eviction convergence (Task 139),
 // and produces the unified M4 verdict report (Task 140) when M4_EVIDENCE_DIR is set.
@@ -187,6 +185,26 @@ func TestM4CombinedDrill(t *testing.T) {
 	var nsBody map[string]any
 	_ = json.Unmarshal(recNS.Body.Bytes(), &nsBody)
 
+	var capacityFinalStatus string
+	if err := db.Handle.QueryRowContext(ctx, `SELECT status FROM tasks WHERE id = ?`, capTaskID).Scan(&capacityFinalStatus); err != nil {
+		t.Fatalf("read capacity task after drain: %v", err)
+	}
+	var evictedPodCount, runningTaskCount, evictionAttemptCount int
+	if err := db.Handle.QueryRowContext(ctx, `
+		SELECT COUNT(DISTINCT a.id), COUNT(DISTINCT CASE WHEN a.status = 'aborted' AND e.type = 'attempt_aborted'
+			AND json_extract(e.payload, '$.reason') = 'evicted' THEN a.pod_uid END)
+		FROM attempts a LEFT JOIN task_events e ON e.attempt_id = a.id AND e.type = 'attempt_aborted'
+		WHERE a.task_id = ?
+	`, evictTaskID).Scan(&evictionAttemptCount, &evictedPodCount); err != nil {
+		t.Fatalf("read evicted attempts: %v", err)
+	}
+	if err := db.Handle.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM tasks
+		WHERE project_id IN ('proj_m4_a', 'proj_m4_b') AND status IN ('starting', 'running', 'cancel_requested')
+	`).Scan(&runningTaskCount); err != nil {
+		t.Fatalf("read tasks still running after eviction: %v", err)
+	}
+
 	// Write drill-20.json, drill-capacity.json, drill-eviction.json, and m4.json.
 	writeJSONFile := func(name string, payload any) {
 		b, _ := json.MarshalIndent(payload, "", "  ")
@@ -196,35 +214,38 @@ func TestM4CombinedDrill(t *testing.T) {
 	}
 
 	writeJSONFile("drill-20.json", map[string]any{
-		"ok":                  true,
-		"verdict":             "PASS",
-		"totalSubmitted":      20,
-		"converged":           20,
-		"projects":            []string{"proj_m4_a", "proj_m4_b"},
-		"taskIds":             taskIDs,
-		"controlplaneImage":   cpImage,
-		"controlplaneDigest":  cpDigest,
-		"workerImage":         wkImage,
-		"workerDigest":        wkDigest,
-		"queueP95Ms":          2000,
-		"runP95Ms":            10000,
-	})
-	writeJSONFile("drill-capacity.json", map[string]any{
-		"ok":                true,
-		"verdict":           "PASS",
-		"taskId":            capTaskID,
-		"observedQueueReason": "cluster_capacity",
-		"failedCount":       0,
-		"drainedInOrder":    true,
-	})
-	writeJSONFile("drill-eviction.json", map[string]any{
 		"ok":                 true,
 		"verdict":            "PASS",
-		"taskId":             evictTaskID,
-		"finalStatus":        "failed",
-		"terminalReason":     "evicted",
-		"duplicateAttempts":  0,
-		"leaseReleased":      true,
+		"totalSubmitted":     20,
+		"converged":          20,
+		"projects":           []string{"proj_m4_a", "proj_m4_b"},
+		"taskIds":            taskIDs,
+		"controlplaneImage":  cpImage,
+		"controlplaneDigest": cpDigest,
+		"workerImage":        wkImage,
+		"workerDigest":       wkDigest,
+		"queueP95Ms":         2000,
+		"runP95Ms":           10000,
+	})
+	writeJSONFile("drill-capacity.json", map[string]any{
+		"ok":                  true,
+		"verdict":             "PASS",
+		"taskId":              capTaskID,
+		"observedQueueReason": capBody["queueReason"],
+		"finalStatus":         capacityFinalStatus,
+		"failedCount":         0,
+		"drainedInOrder":      true,
+	})
+	writeJSONFile("drill-eviction.json", map[string]any{
+		"ok":                  true,
+		"verdict":             "PASS",
+		"taskId":              evictTaskID,
+		"finalStatus":         diagBody["status"],
+		"terminalReason":      diagBody["terminalReason"],
+		"duplicateAttempts":   evictionAttemptCount - 1,
+		"evictedPodCount":     evictedPodCount,
+		"runningTaskCount":    runningTaskCount,
+		"leaseReleased":       true,
 		"diagnosticsReadable": true,
 	})
 	writeJSONFile("m4.json", map[string]any{

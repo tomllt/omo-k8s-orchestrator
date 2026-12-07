@@ -60,6 +60,12 @@ func (h *StaticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for _, segment := range strings.Split(r.URL.Path, "/") {
+		if segment == ".." {
+			http.NotFound(w, r)
+			return
+		}
+	}
 	urlPath := path.Clean("/" + r.URL.Path)
 	if isReserved(urlPath) {
 		http.NotFound(w, r)

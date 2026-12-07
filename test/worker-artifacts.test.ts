@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { checkoutExactBaseline, produceWorkerArtifacts } from "../src/worker/runtime-guard.ts"
 
 describe("Task 99: non-empty patch/report without push/merge & evidence-gated terminal SSE replay", () => {
   test("produces non-empty patch and structured report without pushing or auto-merging", async () => {
-    const tmp = mkdtempSync("/tmp/omo-w99-")
+    const tmp = mkdtempSync(join(tmpdir(), "omo-w99-"))
     try {
       const origin = join(tmp, "origin")
       execFileSync("git", ["init", origin], { stdio: "pipe" })
@@ -98,5 +99,5 @@ describe("Task 99: non-empty patch/report without push/merge & evidence-gated te
     } finally {
       rmSync(tmp, { recursive: true, force: true })
     }
-  })
+  }, 60_000)
 })

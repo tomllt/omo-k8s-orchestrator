@@ -3,6 +3,7 @@ set -euo pipefail
 
 # Task 44: Reproducible dual-image build & digest registration (controlplane + worker).
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$REPO_ROOT/scripts/go-toolchain.sh"
 VERSION_TAG="${IMAGE_TAG:-v1.0.0-m4}"
 REGISTRY="${IMAGE_REGISTRY:-registry.local/omo}"
 MANIFEST_OUT="${IMAGES_MANIFEST_OUT:-$REPO_ROOT/.omo/evidence/omo-orchestration-platform-v1/images-manifest.json}"
@@ -50,8 +51,7 @@ PYEOF
 # Verify Go control plane compiles cleanly before registering digest.
 (
   cd "$REPO_ROOT/controlplane"
-  PATH="/home/spark/.local/tools/go/bin:$PATH" GOTMPDIR="${GOTMPDIR:-/tmp}" go build ./cmd/controld
-  rm -f "$REPO_ROOT/controlplane/controld"
+  "$GO" build -o "$GO_TEMP/controld" ./cmd/controld
 )
 
 CP_DIGEST="$(compute_digest controlplane Dockerfile.controlplane controlplane/go.mod controlplane/go.sum controlplane/cmd controlplane/internal db/migrations)"

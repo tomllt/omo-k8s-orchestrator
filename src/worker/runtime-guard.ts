@@ -26,7 +26,31 @@ export function checkoutExactBaseline(opts: CheckoutOptions): { checkedOutCommit
     throw new Error("checkout must fail when the baseline is missing")
   }
   const cred = resolveRepoScopedCredential(opts.repoUrl, opts.scopedCredentials)
-  execFileSync("git", ["clone", "--no-checkout", opts.repoUrl, opts.worktreeDir], { stdio: "pipe" })
+  const cloneArgs = ["clone", "--no-checkout", "--", opts.repoUrl, opts.worktreeDir]
+  if (cred === undefined) {
+    execFileSync("git", cloneArgs, { stdio: "pipe" })
+  } else {
+    // Git reads this configuration only for the clone process. In particular,
+    // the header is neither a command-line argument nor clone's persisted config.
+    const count = Number(process.env.GIT_CONFIG_COUNT ?? "0")
+    const env = {
+      ...process.env,
+      GIT_CONFIG_COUNT: String(count + 2),
+      [`GIT_CONFIG_KEY_${count}`]: `http.${opts.repoUrl}.extraHeader`,
+      [`GIT_CONFIG_VALUE_${count}`]: `Authorization: Basic ${Buffer.from(`x-access-token:${cred}`).toString("base64")}`,
+      [`GIT_CONFIG_KEY_${count + 1}`]: "http.followRedirects",
+      [`GIT_CONFIG_VALUE_${count + 1}`]: "false",
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_TRACE_CURL: "0",
+      GIT_CURL_VERBOSE: "0",
+    }
+    try {
+      execFileSync("git", ["-c", "credential.helper=", ...cloneArgs], { env, stdio: "pipe" })
+    } catch {
+      // Child process errors include Git's raw output, which may contain credentials.
+      throw new Error("git clone failed for the repository with scoped credentials")
+    }
+  }
   try {
     execFileSync("git", ["-C", opts.worktreeDir, "checkout", "--detach", opts.baseCommit], { stdio: "pipe" })
   } catch {

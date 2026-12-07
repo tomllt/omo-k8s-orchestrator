@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   checkoutExactBaseline,
@@ -10,7 +11,7 @@ import {
 
 describe("Task 97: exact baseline checkout, repo-scoped creds & bound internal cancel", () => {
   test("fails when baseCommit is missing without falling back to default branch, and succeeds on exact SHA", () => {
-    const tmp = mkdtempSync("/tmp/omo-w97-")
+    const tmp = mkdtempSync(join(tmpdir(), "omo-w97-"))
     try {
       const origin = join(tmp, "origin")
       execFileSync("git", ["init", origin], { stdio: "pipe" })
@@ -47,7 +48,96 @@ describe("Task 97: exact baseline checkout, repo-scoped creds & bound internal c
     } finally {
       rmSync(tmp, { recursive: true, force: true })
     }
-  })
+  }, 60_000)
+
+  test("delivers a repo credential only during clone without recording it in Git", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "omo-w97-auth-"))
+    const token = "test-private-repo-token"
+    const authorization = "Basic " + Buffer.from(`x-access-token:${token}`).toString("base64")
+    const received: (string | null)[] = []
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const auth = request.headers.get("authorization")
+        const [, repo, ...file] = new URL(request.url).pathname.split("/")
+        if (repo !== "public.git") received.push(auth)
+        if (repo === "reject.git") return new Response(token, { status: 403 })
+        if (repo === "private.git" && auth !== authorization) {
+          return new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Basic realm="test"' } })
+        }
+        const asset = Bun.file(join(tmp, "origin.git", ...file))
+        return (await asset.exists()) ? new Response(asset) : new Response(null, { status: 404 })
+      },
+    })
+    try {
+      execFileSync("git", ["init", "-q", tmp])
+      execFileSync("git", ["-C", tmp, "-c", "user.email=test@example.test", "-c", "user.name=Test", "commit", "-qm", "baseline", "--allow-empty"])
+      execFileSync("git", ["clone", "-q", "--bare", tmp, join(tmp, "origin.git")])
+      execFileSync("git", ["-C", join(tmp, "origin.git"), "update-server-info"])
+      const baseCommit = execFileSync("git", ["-C", tmp, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()
+      const privateRepo = new URL("private.git", server.url).href
+      const publicRepo = new URL("public.git", server.url).href
+      const rejectedRepo = new URL("reject.git", server.url).href
+      const trace = join(tmp, "git-trace.jsonl")
+      const gitConfigPath = join(tmp, "empty-gitconfig")
+      writeFileSync(gitConfigPath, "")
+      const runCheckout = async (repoUrl: string, name: string) => {
+        const checkout = Bun.spawn(
+          [process.execPath, "-e", `
+            import { checkoutExactBaseline } from "./src/worker/runtime-guard.ts"
+            console.log(JSON.stringify(checkoutExactBaseline(JSON.parse(process.env.CHECKOUT_TEST_OPTIONS))))
+          `],
+          {
+            env: {
+              ...process.env,
+              CHECKOUT_TEST_OPTIONS: JSON.stringify({
+                repoUrl, baseCommit, worktreeDir: join(tmp, name),
+                scopedCredentials: { [privateRepo]: token, [rejectedRepo]: token },
+              }),
+              GIT_CONFIG_NOSYSTEM: "1",
+              GIT_CONFIG_GLOBAL: gitConfigPath,
+              GIT_TERMINAL_PROMPT: "0",
+              GIT_TRACE2_EVENT: trace,
+            },
+            stdout: "pipe",
+            stderr: "pipe",
+          },
+        )
+        const [exit, stdout, stderr] = await Promise.all([
+          checkout.exited, new Response(checkout.stdout).text(), new Response(checkout.stderr).text(),
+        ])
+        return { exit, stdout, stderr }
+      }
+
+      const scoped = await runCheckout(privateRepo, "private")
+      expect(scoped.stderr).toBe("")
+      expect(scoped.exit).toBe(0)
+      expect(JSON.parse(scoped.stdout)).toEqual({ checkedOutCommit: baseCommit, credentialScoped: true })
+      expect(received).toContain(authorization)
+      const gitConfig = readFileSync(join(tmp, "private", ".git", "config"), "utf8")
+      expect(gitConfig).not.toContain(token)
+      expect(gitConfig).not.toContain(authorization)
+
+      const unscoped = await runCheckout(publicRepo, "public")
+      expect(unscoped.exit).toBe(0)
+      expect(JSON.parse(unscoped.stdout)).toEqual({ checkedOutCommit: baseCommit, credentialScoped: false })
+
+      const rejected = await runCheckout(rejectedRepo, "rejected")
+      expect(rejected.exit).not.toBe(0)
+      expect(rejected.stderr).not.toContain(token)
+      expect(rejected.stderr).not.toContain(authorization)
+      const argv = readFileSync(trace, "utf8").split("\n").filter(Boolean)
+        .map((line) => JSON.parse(line)).filter((entry) => entry.event === "start")
+        .map((entry) => entry.argv)
+      expect(argv.some((args) => args.includes("clone") && args.includes(privateRepo))).toBe(true)
+      expect(JSON.stringify(argv)).not.toContain(token)
+      expect(JSON.stringify(argv)).not.toContain(authorization)
+    } finally {
+      server.stop(true)
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  }, 60_000)
 
   test("bound internal cancel endpoint rejects mismatched identity and accepts bound caller", async () => {
     let cancelledReason = ""

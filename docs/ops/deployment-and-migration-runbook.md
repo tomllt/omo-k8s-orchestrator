@@ -30,9 +30,15 @@ Expected output: Both migration files present and synchronized.
 Upgrade `controlplane` first (backward-compatible with pinned Worker), then roll `worker` to `registry.local/omo/worker:v1.0.0-m4`. If any error rate, migration, or drill gate fails, halt immediately without mutating terminal task rows.
 
 ```bash
-bash scripts/rollout-verify.sh
+bash scripts/rollout-verify.sh controlplane
+bash scripts/rollout-verify.sh worker
 ```
-Expected output: `rollout-verify: PASS`.
+The verifier reads each Deployment using the current `kubectl` context and namespace.
+For a different name or namespace, save `kubectl get deployment ... -o json` and
+pass that file as the second argument. Set `IMAGES_MANIFEST_OUT` to a manifest
+with the digests of the published images. Expect `rollout-verify: PASS` only when
+the Deployment pins the expected image digest and all desired replicas of the
+current rollout are ready.
 
 ## Rollback
 

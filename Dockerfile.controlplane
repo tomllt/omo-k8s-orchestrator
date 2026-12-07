@@ -8,6 +8,8 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -bu
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=builder /out/controld /usr/local/bin/controld
+COPY db/ /app/db/
+WORKDIR /app
 USER nonroot:nonroot
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/controld"]

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 )
@@ -18,11 +20,35 @@ var errDatabaseURLUnset = errors.New("DATABASE_URL is unset or blank; set DATABA
 // this environment forbids.
 var errProductionRequiresPostgres = errors.New("ENVIRONMENT=production requires a postgres:// or postgresql:// DATABASE_URL")
 
-// startConfig is the validated startup configuration: where the server listens
-// and the dependency /readyz probes.
+// defaultMigrationsFile is the authoritative SQLite DDL applied when
+// AUTO_MIGRATE=1 names no MIGRATIONS_FILE.
+const defaultMigrationsFile = "db/migrations/sqlite/0001_init.sql"
+
+// startConfig is the validated startup configuration: where the server
+// listens, the database handle the product API is served from, the
+// dependency /readyz probe, the handle release for shutdown, and the DDL to
+// apply when AUTO_MIGRATE=1.
 type startConfig struct {
-	addr string
-	ping pinger
+	addr           string
+	db             *sql.DB
+	driver         string
+	ping           pinger
+	closeFn        func() error
+	migrationsFile string
+}
+
+// AUTO_MIGRATE=1 names the DDL to apply on a sqlite database: MIGRATIONS_FILE
+// wins, then the default SQLite migration. A postgres URL is logged as not
+// yet wired for auto-migration and left untouched.
+func autoMigrationsFile(driver string) string {
+	if os.Getenv("AUTO_MIGRATE") != "1" {
+		return ""
+	}
+	if driver != "sqlite" {
+		slog.Warn("AUTO_MIGRATE=1 with a postgres DATABASE_URL; auto-migration is not wired yet, apply db/migrations/0001_init.sql out of band")
+		return ""
+	}
+	return envOr("MIGRATIONS_FILE", defaultMigrationsFile)
 }
 
 // startConfigFromEnv builds the startup configuration. A missing, empty or
@@ -30,7 +56,8 @@ type startConfig struct {
 // in production a non-Postgres scheme returns a nil config and
 // errProductionRequiresPostgres. Any other present URL is handed to the scheme
 // dispatch unchanged, so a well-formed but unreachable database still starts
-// and reports 503 from /readyz.
+// and reports 503 from /readyz; only a scheme this build cannot open at all
+// is a startup error.
 func startConfigFromEnv() (*startConfig, error) {
 	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if dsn == "" {
@@ -39,9 +66,18 @@ func startConfigFromEnv() (*startConfig, error) {
 	if err := validateProductionDatabaseURL(os.Getenv("ENVIRONMENT"), dsn); err != nil {
 		return nil, err
 	}
+
+	db, err := openDatabase(dsn)
+	if err != nil {
+		return nil, err
+	}
 	return &startConfig{
-		addr: ":" + envOr("PORT", defaultPort),
-		ping: readinessPing(dsn),
+		addr:           ":" + envOr("PORT", defaultPort),
+		db:             db.db,
+		driver:         db.driver,
+		ping:           db.ping,
+		closeFn:        db.close,
+		migrationsFile: autoMigrationsFile(db.driver),
 	}, nil
 }
 

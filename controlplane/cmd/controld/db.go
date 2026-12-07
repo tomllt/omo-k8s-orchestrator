@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/pgcompat"
 	_ "modernc.org/sqlite"
 )
 
@@ -18,10 +18,12 @@ import (
 type pinger func(ctx context.Context) error
 
 // dbHandle is the driver selected from DATABASE_URL. driver records which
-// scheme won, ping is the dependency /readyz probes, and close releases the
-// underlying handle.
+// scheme won, db is the shared *sql.DB the product API, the SSE stream and
+// the internal worker endpoints all read through, ping is the dependency
+// /readyz probes, and close releases the underlying handle.
 type dbHandle struct {
 	driver string
+	db     *sql.DB
 	ping   pinger
 	close  func() error
 }
@@ -41,11 +43,13 @@ func databaseScheme(spec string) (scheme, rest string, err error) {
 	return strings.ToLower(spec[:colon]), spec[colon+1:], nil
 }
 
-// openDatabase turns DATABASE_URL into the selected driver's ping. sqlite:
-// opens a database/sql handle and postgres:// (or postgresql://) builds a pgx
-// pool; both connect lazily, so construction never requires a reachable
-// server and a down database surfaces as a failed ping (/readyz 503) instead
-// of a startup crash. Any other scheme is rejected by name.
+// openDatabase turns DATABASE_URL into the selected driver's handle. sqlite:
+// opens a database/sql handle and postgres:// (or postgresql://) opens
+// through pgcompat, whose prepared statements rewrite "?" placeholders to
+// Postgres's "$1..$n" so the dialect-neutral queries stay untouched; both
+// connect lazily, so construction never requires a reachable server and a
+// down database surfaces as a failed ping (/readyz 503) instead of a startup
+// crash. Any other scheme is rejected by name.
 func openDatabase(dsn string) (dbHandle, error) {
 	spec := strings.TrimSpace(dsn)
 	scheme, rest, err := databaseScheme(spec)
@@ -63,13 +67,13 @@ func openDatabase(dsn string) (dbHandle, error) {
 		if err != nil {
 			return dbHandle{}, err
 		}
-		return dbHandle{driver: "sqlite", ping: db.PingContext, close: db.Close}, nil
+		return dbHandle{driver: "sqlite", db: db, ping: db.PingContext, close: db.Close}, nil
 	case "postgres", "postgresql":
-		pool, err := pgxpool.New(context.Background(), spec)
+		db, err := pgcompat.Open(spec)
 		if err != nil {
 			return dbHandle{}, fmt.Errorf("DATABASE_URL: %w", err)
 		}
-		return dbHandle{driver: "postgres", ping: pool.Ping, close: func() error { pool.Close(); return nil }}, nil
+		return dbHandle{driver: "postgres", db: db, ping: db.PingContext, close: db.Close}, nil
 	default:
 		return dbHandle{}, fmt.Errorf("DATABASE_URL scheme %q is not supported by this build (want sqlite:, postgres:// or postgresql://)", scheme)
 	}

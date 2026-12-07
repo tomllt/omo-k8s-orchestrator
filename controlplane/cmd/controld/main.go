@@ -32,9 +32,21 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
+	// The product surface is wired in newControlPlane; the process skeleton
+	// here only owns the listener and the signal handoff. stop waits for the
+	// background loops and closeFn releases the database handle once the
+	// drain in run has finished.
+	handler, stopLoops, err := newControlPlane(cfg)
+	if err != nil {
+		logger.Error("cannot start control plane", "err", err)
+		os.Exit(1)
+	}
+	defer stopLoops()
+	defer cfg.closeFn()
+
 	logger.Info("control plane listening", "addr", cfg.addr)
 
-	if err := run(ctx, cfg.addr, newRouter(cfg.ping)); err != nil {
+	if err := run(ctx, cfg.addr, handler); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			// The signal asked the process to stop; requests that outlived the
 			// grace period were force-closed, and a clean exit is still owed.

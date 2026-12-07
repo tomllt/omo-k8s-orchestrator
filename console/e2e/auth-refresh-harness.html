@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Failed refresh harness</title>
+    <style>
+      html,
+      body,
+      #root {
+        min-height: 100%;
+      }
+      body {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      // Dev-only evidence harness. There is no session in page memory after a
+      // reload, so the real adapter restores only through the httpOnly refresh
+      // cookie. The non-secret per-tab marker says this tab had a session, and
+      // /auth/refresh answers 401: the adapter must discard the in-memory
+      // session, flag the expired notice, and let RequireAuth redirect to
+      // /login?next=%2Fprojects.
+      sessionStorage.setItem("omo-console-session-active", "1")
+      const realFetch = globalThis.fetch.bind(globalThis)
+      globalThis.fetch = async (input, init) => {
+        if (String(input).endsWith("/api/v1/auth/refresh")) {
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: "unauthenticated",
+                message: "Authentication required",
+                details: {},
+                requestId: "e2e-refresh",
+              },
+            }),
+            { status: 401, headers: { "Content-Type": "application/json" } },
+          )
+        }
+        return realFetch(input, init)
+      }
+
+      // A protected route so the guard has a next= target to keep.
+      window.history.replaceState({}, "", "/projects")
+      await import("/src/main.tsx")
+    </script>
+  </body>
+</html>

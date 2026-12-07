@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>401 redirect harness</title>
+    <style>
+      body { background: #0a0d12; color: #e7eef7; font-family: system-ui, sans-serif; padding: 3rem; }
+    </style>
+  </head>
+  <body>
+    <h1>401 redirect harness</h1>
+    <p>Drives the app's real api client against a client-side 401 injection.</p>
+    <script type="module">
+      import { api } from "/src/lib/api.ts"
+      import { getAuthState, setAuthState } from "/src/lib/auth-core.ts"
+
+      // Seed a signed-in session, then make every fetch answer 401. The app's
+      // own handler must clear this store and navigate to /login.
+      setAuthState({
+        status: "signed-in",
+        session: { accessToken: "expired-jwt", expiresAt: 0, user: { id: "u-e2e", email: "e2e@example.test" } },
+      })
+
+      const realFetch = globalThis.fetch
+      globalThis.fetch = async (input, init) => {
+        if (String(input).includes("/__e2e/unauthorized")) {
+          return new Response(
+            JSON.stringify({
+              error: { code: "unauthenticated", message: "Authentication required", details: {}, requestId: "e2e" },
+            }),
+            { status: 401, headers: { "Content-Type": "application/json" } },
+          )
+        }
+        return realFetch(input, init)
+      }
+
+      // Emulate the requested protected route so the redirect keeps a target.
+      window.history.replaceState({}, "", "/projects/p1/tasks/t1")
+      try {
+        await api.get("/__e2e/unauthorized")
+      } catch (error) {
+        const status = getAuthState().status
+        document.body.insertAdjacentHTML(
+          "beforeend",
+          "<pre id='result'>error=" + error.status + " code=" + error.code + " state=" + status + "</pre>",
+        )
+      }
+    </script>
+  </body>
+</html>

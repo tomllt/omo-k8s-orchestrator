@@ -1,0 +1,102 @@
+{
+  "envelopeVersion": 1,
+  "events": [
+    "task_queued",
+    "task_started",
+    "task_succeeded",
+    "task_failed",
+    "task_failed_verification",
+    "task_failed_start",
+    "task_cancelled",
+    "task_rejected",
+    "task_expired",
+    "task_classification_required",
+    "attempt_launching",
+    "attempt_bound",
+    "attempt_completed",
+    "attempt_failed",
+    "attempt_aborted",
+    "attempt_lost",
+    "attempt_abandoned",
+    "attempt_launch_failed",
+    "attempt_superseded",
+    "step_started",
+    "step_finished",
+    "step_failed",
+    "plan_ready",
+    "progress_note",
+    "tool_started",
+    "tool_finished",
+    "tool_failed",
+    "command_recorded",
+    "command_accepted",
+    "command_applied",
+    "command_completed",
+    "command_rejected",
+    "command_unknown",
+    "approval_requested",
+    "approval_resolved",
+    "approval_expired",
+    "source_gap",
+    "retention_reset",
+    "artifact_ready",
+    "verification_finished",
+    "review_recorded"
+  ],
+  "transitionEvents": [
+    "task_queued",
+    "task_classification_required",
+    "progress_note",
+    "task_started",
+    "task_succeeded",
+    "task_failed",
+    "task_failed_verification",
+    "task_failed_start",
+    "task_cancelled",
+    "task_rejected",
+    "task_expired"
+  ],
+  "transitionSamples": [
+    {
+      "v": 1,
+      "taskId": "t1",
+      "attemptId": "a1",
+      "cursor": 3,
+      "type": "progress_note",
+      "at": "2026-12-05T10:00:01Z",
+      "payload": {
+        "transition": {
+          "from": "queued",
+          "to": "starting",
+          "taskVersion": 2
+        }
+      }
+    },
+    {
+      "v": 1,
+      "taskId": "t1",
+      "attemptId": "a1",
+      "cursor": 4,
+      "type": "task_started",
+      "at": "2026-12-05T10:00:02Z",
+      "payload": {
+        "transition": {
+          "from": "starting",
+          "to": "running",
+          "taskVersion": 3
+        }
+      }
+    }
+  ],
+  "plainProgressNoteSample": {
+    "v": 1,
+    "taskId": "t1",
+    "attemptId": "a1",
+    "cursor": 5,
+    "type": "progress_note",
+    "at": "2026-12-05T10:00:03Z",
+    "payload": {
+      "message": "Verifying the patch"
+    }
+  }
+}

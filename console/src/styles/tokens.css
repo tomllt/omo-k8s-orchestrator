@@ -1,0 +1,84 @@
+/* Design tokens for the console. Every visual value in app.css resolves
+   through one of these variables; no component hardcodes a color, size or
+   spacing value. */
+
+:root {
+  color-scheme: dark;
+
+  /* Palette: graphite surfaces, warm signal accent, cool instrument accent. */
+  --color-bg: #0a0d12;
+  --color-bg-veil: rgba(10, 13, 18, 0.82);
+  --color-surface: #11161f;
+  --color-surface-raised: #161d28;
+  --color-surface-hover: #1c2533;
+  --color-border: #232d3c;
+  --color-border-strong: #33415a;
+  --color-text: #e7eef7;
+  --color-text-muted: #93a3b8;
+  --color-text-faint: #6b7c92;
+  --color-accent: #f0a33c;
+  --color-accent-soft: rgba(240, 163, 60, 0.13);
+  --color-accent-ink: #191104;
+  --color-info: #5ec8c0;
+  --color-info-soft: rgba(94, 200, 192, 0.12);
+  --color-danger: #e2645a;
+  --color-danger-soft: rgba(226, 100, 90, 0.12);
+  --color-success: #6fcf97;
+
+  /* Typography. Editorial serif for display, humanist sans for prose,
+     mono for labels, codes and numbers. */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-body: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+  --text-3xl: 2.75rem;
+  --leading-tight: 1.15;
+  --leading-normal: 1.55;
+  --tracking-label: 0.14em;
+
+  /* Spacing: 4px base scale. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* Atmosphere: two soft field glows and a faint texture line. */
+  --glow-info: rgba(94, 200, 192, 0.08);
+  --glow-accent: rgba(240, 163, 60, 0.07);
+  --texture-line: rgba(255, 255, 255, 0.012);
+  --field-size: 1200px 700px;
+
+  /* Lines and controls. */
+  --hairline-strong: 2px;
+  --focus-ring: 2px;
+  --focus-offset: 2px;
+  --nudge: 1px;
+
+  /* Radii, shadows, motion. */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.875rem;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 18px 48px rgba(0, 0, 0, 0.45);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Layout. */
+  --rail-width: 15.5rem;
+  --content-max: 76rem;
+  --hairline: 1px;
+}

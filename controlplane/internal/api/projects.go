@@ -56,6 +56,8 @@ type ServerOptions struct {
 	CallbackAllowlist map[string]map[string]string
 	// ObjectStore backs artifact upload verification and presigned download (Wave 4).
 	ObjectStore ObjectStore
+	// DispatchTask launches the attempt for a freshly queued task (wired to the dispatcher in controld).
+	DispatchTask func(ctx context.Context, taskID string) error
 	// PresignTTL configures the requested presigned URL TTL (clamped to <= 900s).
 	PresignTTL time.Duration
 	// ExpiredArtifacts marks artifact IDs whose retention has expired (410 artifact_expired).

@@ -12,6 +12,7 @@ import (
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/admission"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/authz"
+	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/dispatch"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/sse"
 )
@@ -102,8 +103,20 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 	}
 
 	broker := events.NewBroker()
+	pods, err := newPodClient()
+	if err != nil {
+		return nil, nil, err
+	}
+	store := newObjectStore()
+	dispatcher := dispatch.NewDispatcher(cfg.db, broker, pods)
 	authSvc := authz.NewService(cfg.db, authz.Config{})
-	apiSrv := api.NewServer(cfg.db, broker, api.ServerOptions{})
+	apiSrv := api.NewServer(cfg.db, broker, api.ServerOptions{
+		ObjectStore:  store,
+		DispatchTask: dispatchTaskFromStorage(dispatcher),
+		CancelDispatcher: func(ctx context.Context, taskID, attemptID, commandID string) error {
+			return dispatcher.RevokeQueuedDispatch(ctx, taskID, attemptID)
+		},
+	})
 	internal := api.NewInternalHandler(cfg.db, broker, nil)
 	stream := sse.NewHandler(cfg.db, broker, sse.Config{})
 
@@ -135,6 +148,16 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 
 	stop := startBackgroundLoops(cfg.db)
 	return mux, stop, nil
+}
+
+// dispatchTaskFromStorage is the ServerOptions.DispatchTask hook: the launch
+// is rebuilt from persisted state alone so the same task cannot gain a second
+// initial attempt, and the launch error is returned for the handler to log.
+func dispatchTaskFromStorage(dispatcher *dispatch.Dispatcher) func(ctx context.Context, taskID string) error {
+	return func(ctx context.Context, taskID string) error {
+		_, _, err := dispatcher.RedispatchFromStorage(ctx, taskID)
+		return err
+	}
 }
 
 // startBackgroundLoops runs the expiry scanners every 30s and the retention

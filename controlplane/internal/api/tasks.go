@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -241,13 +242,13 @@ func (s *Server) handleSubmitTask(w http.ResponseWriter, r *http.Request, caller
 		catVal = req.Category
 	}
 	execInputMap := map[string]any{
-		"repoUrl":            req.RepoURL,
-		"baseCommit":         resolvedCommit,
-		"description":        req.Description,
-		"category":           catVal,
-		"resourceProfile":    req.ResourceProfile,
-		"runBudgetSec":       req.RunBudgetSec,
-		"requestedResources": req.RequestedResources,
+		"repoUrl":             req.RepoURL,
+		"baseCommit":          resolvedCommit,
+		"description":         req.Description,
+		"category":            catVal,
+		"resourceProfile":     req.ResourceProfile,
+		"runBudgetSec":        req.RunBudgetSec,
+		"requestedResources":  req.RequestedResources,
 		"callbackTargetId":    cbTarget,
 		"retriesReviewId":     req.RetriesReviewID,
 		"retriesReviewReason": retriesReviewReason,
@@ -314,6 +315,15 @@ func (s *Server) handleSubmitTask(w http.ResponseWriter, r *http.Request, caller
 		"status":          status,
 		"retriesReviewId": req.RetriesReviewID,
 	})
+	// The task is persisted and queued, so the launch runs detached from the
+	// request: a dispatch failure is logged, never returned to the submitter.
+	if status == contract.TaskStatusQueued && s.opts.DispatchTask != nil {
+		go func(id string) {
+			if err := s.opts.DispatchTask(context.WithoutCancel(ctx), id); err != nil {
+				slog.Error("task dispatch failed", "taskId", id, "err", err)
+			}
+		}(taskID)
+	}
 	respBody := map[string]any{
 		"id":             taskID,
 		"status":         status,
@@ -396,8 +406,8 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request, caller 
 	items := make([]row, 0)
 	for rows.Next() {
 		var (
-			it        row
-			cat, qdl  sql.NullString
+			it       row
+			cat, qdl sql.NullString
 		)
 		if err := rows.Scan(&it.ID, &it.Status, &cat, &it.Version, &qdl); err != nil {
 			writeError(w, contract.CodeInvalidRequest, "Scan failed", nil)
@@ -426,9 +436,9 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request, caller 
 func (s *Server) handleGetTask(w http.ResponseWriter, r *http.Request, caller Caller, taskID string) {
 	ctx := r.Context()
 	var (
-		projectID, status                                       string
-		version                                                 int64
-		queueReason, tplID, tplVer, qDeadline, qAt, createdAt   sql.NullString
+		projectID, status                                     string
+		version                                               int64
+		queueReason, tplID, tplVer, qDeadline, qAt, createdAt sql.NullString
 	)
 	err := s.db.QueryRowContext(
 		ctx,

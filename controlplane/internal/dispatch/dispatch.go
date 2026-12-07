@@ -1,0 +1,300 @@
+// Package dispatch implements the two-phase admission-to-launch dispatcher,
+// send-vs-revocation serialization, deterministic Pod specs, egress allowlist
+// policies, same-name crash recovery, and late Pod cleanup.
+package dispatch
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract"
+	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events"
+	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/store"
+)
+
+var (
+	// ErrPodAlreadyExists is returned by PodClient.CreatePod when a Pod with the
+	// deterministic attempt name already exists in the cluster.
+	ErrPodAlreadyExists = errors.New("dispatch: pod already exists")
+	// ErrDispatchRevoked is returned when cancellation committed before send.
+	ErrDispatchRevoked = errors.New("dispatch: launch revoked before create send")
+)
+
+// PodRecord models a cluster Pod observed or created by the dispatcher.
+type PodRecord struct {
+	Name      string
+	UID       string
+	Labels    map[string]string
+	AttemptID string
+	Fence     int64
+}
+
+// PodClient abstracts Kubernetes Pod create/get/delete with UID preconditions.
+type PodClient interface {
+	CreatePod(ctx context.Context, spec PodSpec) (PodRecord, error)
+	GetPod(ctx context.Context, name string) (PodRecord, bool, error)
+	DeletePodByUID(ctx context.Context, name, uid string) error
+}
+
+// LaunchIntent is persisted in attempts.launch_intent BEFORE any CreatePod call (Task 12).
+type LaunchIntent struct {
+	AttemptID    string  `json:"attemptId"`
+	TaskID       string  `json:"taskId"`
+	Fence        int64   `json:"fence"`
+	PodName      string  `json:"podName"`
+	Image        string  `json:"image"`
+	CreateSentAt *string `json:"createSentAt,omitempty"`
+	Revoked      bool    `json:"revoked"`
+}
+
+// Dispatcher serializes launch intent commits, revocation checks, and Pod creation.
+type Dispatcher struct {
+	mu      sync.Mutex
+	db      *sql.DB
+	broker  *events.Broker
+	pods    PodClient
+	claimed map[string]bool // tracks late/revoked UIDs claimed once (Task 171)
+}
+
+// NewDispatcher constructs a Dispatcher.
+func NewDispatcher(db *sql.DB, broker *events.Broker, pods PodClient) *Dispatcher {
+	return &Dispatcher{
+		db:      db,
+		broker:  broker,
+		pods:    pods,
+		claimed: make(map[string]bool),
+	}
+}
+
+// CommitLaunchIntent atomically allocates a monotonic fence, inserts the
+// launching attempt with launch_intent, and appends attempt_launching BEFORE
+// any Pod create request is permitted (Task 12).
+func (d *Dispatcher) CommitLaunchIntent(ctx context.Context, taskID, attemptID, image string) (LaunchIntent, error) {
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return LaunchIntent{}, fmt.Errorf("dispatch: begin intent tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	var status string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM tasks WHERE id = ?`, taskID).Scan(&status); err != nil {
+		return LaunchIntent{}, fmt.Errorf("dispatch: load task: %w", err)
+	}
+	if status != string(contract.TaskStatusQueued) {
+		return LaunchIntent{}, fmt.Errorf("dispatch: task %s is %s, not queued", taskID, status)
+	}
+
+	fence, err := store.AllocateAttempt(ctx, tx, taskID, attemptID)
+	if err != nil {
+		return LaunchIntent{}, err
+	}
+	if err := store.TransitionAttemptWithFence(ctx, tx, taskID, attemptID, fence, contract.AttemptStatusLaunching); err != nil {
+		return LaunchIntent{}, err
+	}
+
+	podName := DeterministicPodName(taskID, attemptID, fence)
+	intent := LaunchIntent{
+		AttemptID: attemptID,
+		TaskID:    taskID,
+		Fence:     fence,
+		PodName:   podName,
+		Image:     image,
+	}
+	intentJSON, _ := json.Marshal(intent)
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE attempts SET pod_name = ?, launch_intent = ? WHERE id = ?`,
+		podName, string(intentJSON), attemptID,
+	); err != nil {
+		return LaunchIntent{}, fmt.Errorf("dispatch: persist launch_intent: %w", err)
+	}
+
+	attCopy := attemptID
+	if _, err := events.Append(ctx, tx, contract.TaskEvent{
+		V:         contract.EnvelopeVersion,
+		TaskID:    taskID,
+		AttemptID: &attCopy,
+		Type:      contract.EventAttemptLaunching,
+		At:        time.Now().UTC().Format(time.RFC3339Nano),
+		Payload: map[string]any{
+			"podName": podName,
+			"fence":   fence,
+		},
+	}); err != nil {
+		return LaunchIntent{}, fmt.Errorf("dispatch: append attempt_launching: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return LaunchIntent{}, fmt.Errorf("dispatch: commit intent: %w", err)
+	}
+	if d.broker != nil {
+		d.broker.Notify(taskID)
+	}
+	return intent, nil
+}
+
+// MarkCreateSent records createSentAt on the attempt's launch_intent (Task 77).
+// Note: createSentAt only means "may have been sent"; actual transport send
+// still re-checks revocation inside the lock.
+func (d *Dispatcher) MarkCreateSent(ctx context.Context, attemptID string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	var raw string
+	if err := d.db.QueryRowContext(ctx, `SELECT launch_intent FROM attempts WHERE id = ?`, attemptID).Scan(&raw); err != nil {
+		return err
+	}
+	var intent LaunchIntent
+	if err := json.Unmarshal([]byte(raw), &intent); err != nil {
+		return err
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	intent.CreateSentAt = &now
+	b, _ := json.Marshal(intent)
+	_, err := d.db.ExecContext(ctx, `UPDATE attempts SET launch_intent = ? WHERE id = ?`, string(b), attemptID)
+	return err
+}
+
+// RevokeQueuedDispatch revokes a queued task and its launching attempt before
+// transport send (Task 77): transitions task to cancelled and attempt to
+// launch_failed (dispatch_cancelled).
+func (d *Dispatcher) RevokeQueuedDispatch(ctx context.Context, taskID, attemptID string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var raw string
+	var fence int64
+	if err := tx.QueryRowContext(ctx, `SELECT launch_intent, fence FROM attempts WHERE id = ? AND task_id = ?`, attemptID, taskID).Scan(&raw, &fence); err != nil {
+		return err
+	}
+	var intent LaunchIntent
+	_ = json.Unmarshal([]byte(raw), &intent)
+	intent.Revoked = true
+	b, _ := json.Marshal(intent)
+
+	if _, err := tx.ExecContext(ctx, `UPDATE attempts SET launch_intent = ? WHERE id = ?`, string(b), attemptID); err != nil {
+		return err
+	}
+	if err := store.TransitionAttemptWithFence(ctx, tx, taskID, attemptID, fence, contract.AttemptStatusLaunchFailed); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET status = 'cancelled', terminal_reason = 'dispatch_cancelled', version = version + 1 WHERE id = ? AND status = 'queued'`, taskID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SendCreateOrRecover re-checks status, fence, and revocation under lock BEFORE
+// sending CreatePod (Task 77). On AlreadyExists during crash recovery (Task 78),
+// it verifies attempt labels and binds the existing Pod UID without creating a
+// second Pod.
+func (d *Dispatcher) SendCreateOrRecover(ctx context.Context, taskID, attemptID string) (PodRecord, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	var (
+		taskStatus    string
+		attemptStatus string
+		fence         int64
+		rawIntent     string
+	)
+	err := d.db.QueryRowContext(
+		ctx,
+		`SELECT t.status, a.status, a.fence, a.launch_intent
+		 FROM tasks t
+		 INNER JOIN attempts a ON a.task_id = t.id
+		 WHERE t.id = ? AND a.id = ?`,
+		taskID, attemptID,
+	).Scan(&taskStatus, &attemptStatus, &fence, &rawIntent)
+	if err != nil {
+		return PodRecord{}, err
+	}
+
+	var intent LaunchIntent
+	if err := json.Unmarshal([]byte(rawIntent), &intent); err != nil {
+		return PodRecord{}, err
+	}
+
+	// Task 77: if task is no longer queued, attempt is not launching, or revoked -> 0 create requests!
+	if taskStatus != string(contract.TaskStatusQueued) || attemptStatus != string(contract.AttemptStatusLaunching) || intent.Revoked {
+		return PodRecord{}, ErrDispatchRevoked
+	}
+
+	spec := BuildHardenedPodSpec(PodSpecInput{
+		TaskID:    taskID,
+		AttemptID: attemptID,
+		Fence:     fence,
+		Image:     intent.Image,
+	})
+
+	rec, err := d.pods.CreatePod(ctx, spec)
+	if errors.Is(err, ErrPodAlreadyExists) {
+		// Task 78: AlreadyExists is NOT ownership proof on its own; verify labels!
+		existing, found, gerr := d.pods.GetPod(ctx, spec.Name)
+		if gerr != nil || !found {
+			return PodRecord{}, fmt.Errorf("dispatch: recover existing pod %s: %v", spec.Name, gerr)
+		}
+		if existing.Labels["omo.dev/attempt-id"] != attemptID || existing.Labels["omo.dev/task-id"] != taskID {
+			return PodRecord{}, fmt.Errorf("dispatch: existing pod %s does not belong to attempt %s", spec.Name, attemptID)
+		}
+		rec = existing
+	} else if err != nil {
+		return PodRecord{}, err
+	}
+
+	// Bind Pod UID and advance attempt launching -> bound.
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return PodRecord{}, err
+	}
+	defer tx.Rollback()
+
+	if err := store.TransitionAttemptWithFence(ctx, tx, taskID, attemptID, fence, contract.AttemptStatusBound); err != nil {
+		return PodRecord{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE attempts SET pod_uid = ? WHERE id = ?`, rec.UID, attemptID); err != nil {
+		return PodRecord{}, err
+	}
+	attCopy := attemptID
+	if _, err := events.Append(ctx, tx, contract.TaskEvent{
+		V:         contract.EnvelopeVersion,
+		TaskID:    taskID,
+		AttemptID: &attCopy,
+		Type:      contract.EventAttemptBound,
+		At:        time.Now().UTC().Format(time.RFC3339Nano),
+		Payload:   map[string]any{"podName": rec.Name, "podUid": rec.UID},
+	}); err != nil {
+		return PodRecord{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return PodRecord{}, err
+	}
+	return rec, nil
+}
+
+// CleanupLatePod claims a revoked/late-appearing Pod at most once and deletes
+// it with UID precondition without executing or creating a new attempt (Task 171).
+func (d *Dispatcher) CleanupLatePod(ctx context.Context, pod PodRecord) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.claimed[pod.UID] {
+		return false, nil // already claimed once
+	}
+	if err := d.pods.DeletePodByUID(ctx, pod.Name, pod.UID); err != nil {
+		return false, err
+	}
+	d.claimed[pod.UID] = true
+	return true, nil
+}

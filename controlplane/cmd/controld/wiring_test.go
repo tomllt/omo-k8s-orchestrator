@@ -110,6 +110,96 @@ func TestControlPlaneWiring(t *testing.T) {
 	})
 }
 
+// TestIdentityMapping pins the identity wiring end to end: a real Bearer JWT
+// from login becomes an api.Caller carrying the user's project memberships,
+// and the internal routes accept the configured worker token (and nothing
+// else) as an api.WorkerIdentity bound to the attempt in the path.
+func TestIdentityMapping(t *testing.T) {
+	db := wiringTestDB(t)
+
+	handler, stop, err := newControlPlane(&startConfig{db: db, migrationsFile: migPath, workerToken: "test-worker-token"})
+	if err != nil {
+		t.Fatalf("newControlPlane() error = %v, want nil", err)
+	}
+	t.Cleanup(stop)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := authz.CreateUser(ctx, db, "usr_admin", "admin@example.test", "correct-horse-battery"); err != nil {
+		t.Fatalf("seed admin user: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO projects (id, name, org, trust_domain) VALUES ('proj_1', 'One', 'org', 'trust')`); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO project_members (project_id, user_id, role, granted_by) VALUES ('proj_1', 'usr_admin', 'owner', 'usr_admin')`); err != nil {
+		t.Fatalf("seed membership: %v", err)
+	}
+
+	rec := doWiring(handler, http.MethodPost, "/api/v1/auth/login",
+		`{"email":"admin@example.test","password":"correct-horse-battery"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/auth/login status = %d, want %d; body = %q", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var login struct {
+		AccessToken string `json:"accessToken"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &login); err != nil || login.AccessToken == "" {
+		t.Fatalf("login did not return an accessToken; err = %v; body = %q", err, rec.Body.String())
+	}
+	bearer := "Bearer " + login.AccessToken
+
+	t.Run("projects with a real JWT answers 200 and lists the membership", func(t *testing.T) {
+		rec := doWiringWithHeader(handler, http.MethodGet, "/api/v1/projects", "", "Authorization", bearer)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/projects status = %d, want %d; body = %q", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "proj_1") {
+			t.Fatalf("project list does not contain the caller's membership proj_1; body = %q", rec.Body.String())
+		}
+	})
+
+	t.Run("auth me with a real JWT answers the caller's userId", func(t *testing.T) {
+		rec := doWiringWithHeader(handler, http.MethodGet, "/api/v1/auth/me", "", "Authorization", bearer)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/auth/me status = %d, want %d; body = %q", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		var me struct {
+			UserID string `json:"userId"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+			t.Fatalf("me body is not JSON: %v; body = %q", err, rec.Body.String())
+		}
+		if me.UserID != "usr_admin" {
+			t.Fatalf("me userId = %q, want %q", me.UserID, "usr_admin")
+		}
+	})
+
+	t.Run("internal observations with a wrong worker token answers 401", func(t *testing.T) {
+		rec := doWiringWithHeader(handler, http.MethodPost, "/internal/attempts/att_1/observations", "{}", "Authorization", "Bearer wrong")
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("POST /internal/attempts/att_1/observations status = %d, want %d; body = %q",
+				rec.Code, http.StatusUnauthorized, rec.Body.String())
+		}
+	})
+
+	t.Run("internal observations with the worker token passes identity", func(t *testing.T) {
+		// att_1 does not exist, so the handler's own 404 (or a 400 for the
+		// empty payload) proves the request reached it with an accepted
+		// identity; a 401 would mean the token was refused.
+		rec := doWiringWithHeader(handler, http.MethodPost, "/internal/attempts/att_1/observations", "{}", "Authorization", "Bearer test-worker-token")
+		if rec.Code == http.StatusUnauthorized {
+			t.Fatalf("POST /internal/attempts/att_1/observations status = 401, want the worker token accepted; body = %q", rec.Body.String())
+		}
+	})
+
+	t.Run("internal readyz with X-Worker-Token answers 200", func(t *testing.T) {
+		rec := doWiringWithHeader(handler, http.MethodGet, "/internal/readyz", "", "X-Worker-Token", "test-worker-token")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /internal/readyz status = %d, want %d; body = %q", rec.Code, http.StatusOK, rec.Body.String())
+		}
+	})
+}
+
 // TestControlPlaneAutoMigrateIsIdempotent pins the restart path: the signed
 // DDL is not idempotent, so a second wiring against the same database must
 // detect the existing schema and skip the script instead of failing startup.
@@ -171,6 +261,19 @@ func doWiring(h http.Handler, method, target, body string) *httptest.ResponseRec
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// doWiringWithHeader is doWiring with one extra request header, for carrying
+// a Bearer credential or the worker token.
+func doWiringWithHeader(h http.Handler, method, target, body, header, value string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set(header, value)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec

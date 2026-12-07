@@ -26,8 +26,9 @@ const defaultMigrationsFile = "db/migrations/sqlite/0001_init.sql"
 
 // startConfig is the validated startup configuration: where the server
 // listens, the database handle the product API is served from, the
-// dependency /readyz probe, the handle release for shutdown, and the DDL to
-// apply when AUTO_MIGRATE=1.
+// dependency /readyz probe, the handle release for shutdown, the DDL to
+// apply when AUTO_MIGRATE=1, and the shared secret the internal worker
+// routes authenticate with.
 type startConfig struct {
 	addr           string
 	db             *sql.DB
@@ -35,6 +36,7 @@ type startConfig struct {
 	ping           pinger
 	closeFn        func() error
 	migrationsFile string
+	workerToken    string
 }
 
 // AUTO_MIGRATE=1 names the DDL to apply on a sqlite database: MIGRATIONS_FILE
@@ -78,6 +80,7 @@ func startConfigFromEnv() (*startConfig, error) {
 		ping:           db.ping,
 		closeFn:        db.close,
 		migrationsFile: autoMigrationsFile(db.driver),
+		workerToken:    os.Getenv("WORKER_API_TOKEN"),
 	}, nil
 }
 

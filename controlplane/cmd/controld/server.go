@@ -117,9 +117,12 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 
 	// The auth service wraps the whole business mux, so login and refresh stay
 	// open while every other route (including the SSE stream) requires a
-	// Bearer token. The internal worker endpoints are mounted outside auth on
-	// the outer mux: they authenticate with the worker token and attempt
-	// binding, not with a user session.
+	// Bearer token. callerMiddleware sits between them and turns the verified
+	// actor into the api.Caller the product handlers authorize on; a route
+	// auth left anonymous carries no actor and passes through. The internal
+	// worker endpoints are mounted outside user auth on the outer mux: they
+	// authenticate with the worker token and attempt binding, not with a
+	// user session.
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -127,8 +130,8 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.HandleFunc("GET /readyz", readyHandler(cfg.ping))
-	mux.Handle("/internal/", internal)
-	mux.Handle("/", authSvc.ServeAuthMux(business))
+	mux.Handle("/internal/", workerIdentityMiddleware(cfg.workerToken, internal))
+	mux.Handle("/", authSvc.ServeAuthMux(callerMiddleware(cfg.db, business)))
 
 	stop := startBackgroundLoops(cfg.db)
 	return mux, stop, nil

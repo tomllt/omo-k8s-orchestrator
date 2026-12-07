@@ -3,6 +3,7 @@ package dispatch_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -13,11 +14,11 @@ import (
 )
 
 type fakePodClient struct {
-	pods           map[string]dispatch.PodRecord
-	createCalls    int
-	deleteCalls    int
+	pods            map[string]dispatch.PodRecord
+	createCalls     int
+	deleteCalls     int
 	failFirstCreate bool
-	onCreate       func(spec dispatch.PodSpec)
+	onCreate        func(spec dispatch.PodSpec)
 }
 
 func newFakePodClient() *fakePodClient {
@@ -72,6 +73,58 @@ func seedDispatchDB(t *testing.T, taskID string) *testdb.DB {
 	return db
 }
 
+func TestRevokeQueuedDispatchRecordsCancellation(t *testing.T) {
+	const taskID, attemptID = "tsk_m4", "att_m4"
+	db := seedDispatchDB(t, taskID)
+	disp := dispatch.NewDispatcher(db.Handle, events.NewBroker(), newFakePodClient())
+	ctx := context.Background()
+	if _, err := disp.CommitLaunchIntent(ctx, taskID, attemptID, "omo-worker:v1"); err != nil {
+		t.Fatalf("commit intent: %v", err)
+	}
+	if err := disp.RevokeQueuedDispatch(ctx, taskID, attemptID); err != nil {
+		t.Fatalf("revoke dispatch: %v", err)
+	}
+
+	var eventCount, auditCount int
+	if err := db.Handle.QueryRow(`SELECT COUNT(*) FROM task_events WHERE task_id = ? AND type = 'task_cancelled'`, taskID).Scan(&eventCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Handle.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE task_id = ?`, taskID).Scan(&auditCount); err != nil {
+		t.Fatal(err)
+	}
+	if eventCount != 1 || auditCount != 1 {
+		t.Fatalf("revocation recorded %d cancellation events and %d audit rows, want 1 each", eventCount, auditCount)
+	}
+	var raw, action, outcome string
+	var version int64
+	if err := db.Handle.QueryRow(`SELECT version FROM tasks WHERE id = ?`, taskID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Handle.QueryRow(`SELECT payload FROM task_events WHERE task_id = ? AND type = 'task_cancelled'`, taskID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Reason     string
+		Transition struct {
+			From, To    string
+			TaskVersion int64
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Reason != "dispatch_cancelled" || payload.Transition.From != "queued" ||
+		payload.Transition.To != "cancelled" || payload.Transition.TaskVersion != version || version != 1 {
+		t.Errorf("unexpected cancellation payload %s for task version %d", raw, version)
+	}
+	if err := db.Handle.QueryRow(`SELECT action, outcome FROM audit_log WHERE task_id = ?`, taskID).Scan(&action, &outcome); err != nil {
+		t.Fatal(err)
+	}
+	if action != "task_cancel_dispatched" || outcome != "completed" {
+		t.Errorf("audit action/outcome = %s/%s, want task_cancel_dispatched/completed", action, outcome)
+	}
+}
+
 // H1: when the task already left 'queued' (the cancel command won the race), revocation
 // must not report a task transition it did not perform: it returns ErrStateConflict, keeps
 // the task untouched, and still revokes the attempt so the launch stays blocked.
@@ -106,6 +159,16 @@ func TestRevokeQueuedDispatchLostRaceReturnsStateConflict(t *testing.T) {
 	}
 	if pods.createCalls != 0 {
 		t.Fatalf("create requests = %d, want 0", pods.createCalls)
+	}
+	var eventCount, auditCount int
+	if err := db.Handle.QueryRow(`SELECT COUNT(*) FROM task_events WHERE task_id = 'tsk_h1'`).Scan(&eventCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Handle.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE task_id = 'tsk_h1'`).Scan(&auditCount); err != nil {
+		t.Fatal(err)
+	}
+	if eventCount != 1 || auditCount != 0 {
+		t.Fatalf("lost race must leave only the launch-intent event and no audit rows: events=%d, audit=%d", eventCount, auditCount)
 	}
 }
 

@@ -205,9 +205,14 @@ func (d *Dispatcher) RevokeQueuedDispatch(ctx context.Context, taskID, attemptID
 		return err
 	}
 	var intent LaunchIntent
-	_ = json.Unmarshal([]byte(raw), &intent)
+	if err := json.Unmarshal([]byte(raw), &intent); err != nil {
+		return fmt.Errorf("dispatch: decode launch intent: %w", err)
+	}
 	intent.Revoked = true
-	b, _ := json.Marshal(intent)
+	b, err := json.Marshal(intent)
+	if err != nil {
+		return fmt.Errorf("dispatch: encode revoked launch intent: %w", err)
+	}
 
 	if _, err := tx.ExecContext(ctx, `UPDATE attempts SET launch_intent = ? WHERE id = ?`, string(b), attemptID); err != nil {
 		return err
@@ -231,7 +236,48 @@ func (d *Dispatcher) RevokeQueuedDispatch(ctx context.Context, taskID, attemptID
 		}
 		return fmt.Errorf("%w: task %s", ErrStateConflict, taskID)
 	}
-	return tx.Commit()
+
+	var projectID string
+	var version int64
+	if err := tx.QueryRowContext(ctx, `SELECT project_id, version FROM tasks WHERE id = ?`, taskID).Scan(&projectID, &version); err != nil {
+		return fmt.Errorf("dispatch: read cancelled task: %w", err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	ev, err := events.Append(ctx, tx, contract.TaskEvent{
+		TaskID:    taskID,
+		AttemptID: &attemptID,
+		Type:      contract.EventTaskCancelled,
+		At:        now,
+		Payload: map[string]any{
+			"reason": "dispatch_cancelled",
+			"transition": map[string]any{
+				"from":        string(contract.TaskStatusQueued),
+				"to":          string(contract.TaskStatusCancelled),
+				"taskVersion": version,
+			},
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("dispatch: append task_cancelled: %w", err)
+	}
+	detail, err := json.Marshal(map[string]any{"attemptId": attemptID, "eventCursor": ev.Cursor})
+	if err != nil {
+		return fmt.Errorf("dispatch: encode cancellation audit: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO audit_log (actor, actor_role, project_id, task_id, action, outcome, at, detail)
+		 VALUES ('dispatcher', 'system', ?, ?, 'task_cancel_dispatched', 'completed', ?, ?)`,
+		projectID, taskID, now, string(detail),
+	); err != nil {
+		return fmt.Errorf("dispatch: audit task cancellation: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if d.broker != nil {
+		d.broker.Notify(taskID)
+	}
+	return nil
 }
 
 // SendCreateOrRecover re-checks status, fence, and revocation under lock BEFORE

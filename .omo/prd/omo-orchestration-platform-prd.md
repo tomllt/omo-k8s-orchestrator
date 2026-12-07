@@ -5,9 +5,9 @@
 | 项 | 内容 |
 |---|---|
 | 文档名称 | 基于 OmO 的分布式项目任务自动化编排平台 产品需求文档 |
-| 版本 | v1.0 |
-| 状态 | 待评审（Draft for Review） |
-| 日期 | 2026-12-05 |
+| 版本 | v1.1 |
+| 状态 | 待评审（v1.1 修订） |
+| 日期 | 2026-12-06 |
 | 适用仓库 | `omo-k8s-orchestrator` |
 | 主要读者 | 产品负责人、平台架构师、后端与前端工程团队、SRE、安全评审 |
 | 关联文档 | `.omo/ulw-research/20261204-234032/SYNTHESIS.md`（架构研究）、`report.html`（完整论证与引用）、`claim-graph.md`（声明与证据） |
@@ -18,6 +18,7 @@
 | 版本 | 日期 | 变更 | 作者 |
 |---|---|---|---|
 | v1.0 | 2026-12-05 | 首版：范围收窄到可证明的 MVP，补齐需求、契约、状态机与验收 | 平台产品组 |
+| v1.1 | 2026-12-06 | 按用户决定「supabase改为sqlite+pg」修订：生产 Postgres、本地与测试 SQLite；控制面自签 JWT 取代 Supabase Auth；产物改用 S3 兼容存储（本地 MinIO）取代 Supabase Storage；新增 `users` 表，核心表变为 15 张 | 平台产品组 |
 
 **阅读指南**：第 1 至 6 章回答「为什么做、给谁做、做到哪」；第 7 至 9 章回答「做成什么样」；第 10 至 16 章是研发与测试的执行依据；第 17 至 20 章是上线与风险治理。所有对现有仓库的事实断言都带 `file:line` 锚点，可在源码中逐条核对；所有架构决策标注了与研究结论的一致性。
 
@@ -196,7 +197,7 @@ MVP 只做三件事的完整闭环：提交与分类、一个版本化的「改�
 │ Worker Pod：Senpi 宿主 + OmO 扩展 + 任务适配器 + 工作区         │
 └──────────────────────────────────────────────────────────────┘
                 │
-        对象存储（产物）· 数据库（状态与事件）· 日志/指标
+        S3 兼容对象存储（产物；本地 MinIO）· Postgres（生产）/ SQLite（本地测试）· 日志/指标
 ```
 
 ### 7.2 关键设计决策
@@ -354,14 +355,14 @@ MVP 只做三件事的完整闭环：提交与分类、一个版本化的「改�
 
 ### 8.8 产物与验收
 
-**FR-33（P0）产物采集。** 任务产出差异补丁、检查报告与日志摘要，存入对象存储并以任务 ID 建立索引。
+**FR-33（P0）产物采集。** 任务产出差异补丁、检查报告与日志摘要，存入 S3 兼容对象存储（本地 MinIO）并以任务 ID 建立索引。
 验收：Given 任务成功，When 下载产物，Then 得到补丁与检查报告两个文件，且校验和与事件中记录一致。
 
 **FR-34（P0）检查报告结构。** 报告包含执行的检查、结果、失败项与耗时；失败项必须可定位到文件与行。
 验收：Given 检查失败，When 打开报告，Then 至少一条失败项包含文件路径与行号。
 
 **FR-35（P1）产物访问控制。** 产物下载需项目授权，链接短期有效。
-验收：Given 其他项目成员，When 请求下载链接，Then 403；Given 本项目成员，Then 返回带过期时间的签名链接。
+验收：Given 其他项目成员，When 请求下载链接，Then 403；Given 本项目成员，Then 返回带过期时间的 presigned URL。
 
 ### 8.9 观测与成本
 
@@ -513,7 +514,7 @@ recorded ──► accepted ──► applied ──┬─► completed
 ### 11.1 约定
 
 - 基础路径 `/api/v1`；请求与响应均为 JSON（事件流为 `text/event-stream`）。
-- 鉴权：`Authorization: Bearer <token>`；令牌绑定用户与项目集合。
+- 鉴权：除 `POST /auth/login` 与 `POST /auth/refresh` 外，所有面向用户的端点都要求 `Authorization: Bearer <access JWT>`；令牌由控制面自签并在控制面校验签名、发行者、受众、过期与用户状态，见 11.7。项目权限不写入令牌，统一由 `project_members` 判定。
 - 幂等：写操作接受 `Idempotency-Key`；同一键重复提交返回既有结果。
 - 并发：任务与项目变更带 `If-Match: <version>`（等价 `expectedVersion`）；命令带 `expectedAttemptId`/`expectedTurnId`。不匹配一律返回 409。
 - 错误体：`{ "error": { "code": "...", "message": "...", "details": {...}, "requestId": "..." } }`。
@@ -523,6 +524,10 @@ recorded ──► accepted ──► applied ──┬─► completed
 
 | 方法 | 路径 | 用途 | 幂等 | 权限 |
 |---|---|---|---|---|
+| POST | `/auth/login` | 登录并签发 access JWT 与 refresh token（11.7） | 是 | 匿名（TLS） |
+| POST | `/auth/refresh` | 旋转 refresh token 并签发新 access JWT（11.7） | 是 | 有效 refresh token |
+| POST | `/auth/logout` | 撤销当前会话族（11.7） | 是 | 已认证 |
+| GET | `/auth/me` | 当前用户、状态与项目角色（11.7） | 是 | 任意已认证 |
 | GET | `/projects` | 我可见的项目 | 是 | 任意已认证 |
 | POST | `/projects` | 创建项目与仓库白名单（FR-1） | 需幂等键 | 平台管理员 |
 | GET | `/projects/{projectId}` | 项目详情与配额 | 是 | 项目成员 |
@@ -656,6 +661,17 @@ Content-Type: application/json
 
 **配额与分类都不是错误码。** 项目配额已满返回 `202 + status=queued`（FR-4、FR-14），分类无映射返回 `202 + status=needs_classification`（FR-7）。只有项目停用、鉴权不足或请求本身非法才返回 4xx。
 
+### 11.7 身份与会话
+
+控制面是唯一身份权威，不依赖外部身份提供方。用户记录保存在 13.1 的 `users` 表：`id` 即 JWT 的 `sub`，`email` 唯一，`password_hash` 只保存 argon2id 编码串（memory/time/parallelism 参数随哈希保存，验证时按参数重算），`status` 为 `active` 或 `disabled`，`created_at`/`updated_at` 由服务端维护。密码明文、refresh token 明文与签名私钥不落库、不回显、不进日志。
+
+- **登录**：`POST /auth/login` 接受 `email` 与 `password`，校验 argon2id 后签发短期 access JWT 与 refresh token。失败统一返回 401 `unauthenticated`，不区分账号不存在与密码错误；连续失败按 11.6 的 `rate_limited` 退避。
+- **Access JWT**：`alg=EdDSA`（Ed25519，按 `kid` 轮换），有效期 15 分钟。必填 claims：`iss=omo-controlplane`、`aud=omo-api`、`sub=users.id`、`sid=会话族 ID`、`jti`、`iat`、`exp`、`typ=access`。令牌只证明身份，不携带项目角色；角色每次从 `project_members` 与 `PLATFORM_ADMIN_USER_IDS` 解析，角色词表保持 `owner / submitter / reviewer`。
+- **刷新**：`POST /auth/refresh` 接受 refresh token。refresh token 为 256 位随机值，服务端只在 `users` 行的活动会话字段保存 SHA-256 哈希、`sid`、过期时间与轮换时间（不新增表；同一用户保留一个活动会话族），有效期 30 天，单次使用；每次刷新旋转出新 token，旧 token 立即失效。已旋转 token 再次出现视为泄漏，撤销整个会话族并要求重新登录。
+- **登出**：`POST /auth/logout` 需要有效 access JWT 或有效 refresh token，撤销当前 `sid` 会话族；重复登出幂等，不产生新的撤销记录。
+- **当前用户**：`GET /auth/me` 返回 `sub`、`email`、`status`、是否平台管理员及项目角色集合；不返回密码哈希或令牌。
+- **校验边界**：除 `POST /auth/login` 与 `POST /auth/refresh` 外，所有面向用户的端点（含 SSE）在控制面校验 Bearer access JWT 的签名、`kid`、`iss`、`aud`、`exp`、`typ`，并检查 `users.status` 与 `sid` 未被撤销；失败在任何业务读取或流数据之前返回 401 `unauthenticated`。已认证但无项目权限返回 403 `forbidden`，且不泄露目标资源。控制面之外的组件不自行解析用户 JWT。内部 Worker 端点使用独立双向 TLS 身份，不接受用户 JWT，也不从公开监听暴露。
+
 ## 12. 事件模型
 
 ### 12.1 信封
@@ -702,10 +718,28 @@ type TaskEvent = {
 
 ## 13. 数据模型
 
+**数据库与迁移。** 生产环境使用 Postgres；本地开发与集成测试使用 SQLite，SQLite 只服务本地与测试，不作为生产后备。权威 DDL 只有一套：`db/migrations/0001_init.sql` 的 Postgres DDL。SQLite 夹具由该 DDL 派生（类型与默认值按 SQLite 能力映射），不单独手写；CI 逐项比较两端的表、列、主键、外键与 CHECK 约束，任何差异即失败。需要 Postgres 语义的本地测试可用容器启动同版本 Postgres，但测试不得依赖外部托管数据库。
 
 ### 13.1 核心表
 
+核心表共 15 张：`users`、`projects`、`project_repos`、`project_members`、`project_credentials`、`project_template_map`、`templates`、`tasks`、`attempts`、`repo_locks`、`task_events`、`commands`、`artifacts`、`task_reviews`、`audit_log`。
+
 ```sql
+-- 控制面用户（身份唯一来源；密码只存哈希）
+CREATE TABLE users (
+  id            text PRIMARY KEY,                -- JWT sub
+  email         text NOT NULL UNIQUE,
+  password_hash text NOT NULL,                   -- argon2id 编码串，永不回显
+  status        text NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'disabled')),
+  refresh_token_hash text,                       -- 当前活动 refresh token 的 SHA-256
+  refresh_token_sid  text,                       -- 会话族 ID（JWT sid）
+  refresh_token_expires_at timestamptz,
+  refresh_token_rotated_at timestamptz,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+
 -- 项目（含组织、信任域、状态与平台级开通信息）
 CREATE TABLE projects (
   id            text PRIMARY KEY,
@@ -729,9 +763,9 @@ CREATE TABLE project_repos (
 -- 项目成员与角色（FR-2）
 CREATE TABLE project_members (
   project_id    text NOT NULL REFERENCES projects(id),
-  user_id       text NOT NULL,
+  user_id       text NOT NULL REFERENCES users(id),
   role          text NOT NULL,   -- owner | submitter | reviewer
-  granted_by    text NOT NULL,
+  granted_by    text NOT NULL REFERENCES users(id),
   granted_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (project_id, user_id)
 );
@@ -863,7 +897,7 @@ CREATE TABLE artifacts (
 CREATE TABLE task_reviews (
   id            text PRIMARY KEY,
   task_id       text NOT NULL REFERENCES tasks(id),
-  reviewer_id   text NOT NULL,
+  reviewer_id   text NOT NULL REFERENCES users(id),
   decision      text NOT NULL,   -- accepted | rejected
   reason        text,
   at            timestamptz NOT NULL DEFAULT now(),
@@ -896,10 +930,15 @@ CREATE TABLE audit_log (
 6. `artifacts` 以 `(task_id, attempt_id, kind)` 唯一，重复写入返回 409。
 7. 事件保留分两类：语义事件（任务生命周期、尝试、命令、产物、缺口）长期保留；过程摘要（步骤、工具、推理摘要）在任务终态后 30 天清理，可配置。
 8. 原始推理、完整工具参数与完整输出不入库；超长输出以 `artifacts` 引用替代。
+9. `users.email` 唯一；`users.password_hash` 只允许 argon2id 编码串，禁止明文或可逆加密；`users.status` 只允许 `active | disabled`。禁用用户或已撤销会话族的 access JWT 在下次请求即被拒绝。
 
 ### 13.3 保留与容量
 
 单任务事件量的量级取决于步骤数与工具调用数；按「每步 20 至 200 条」估算，保留 30 天的存储成本可接受。超过阈值的输出以制品引用替代，事件只保留摘要与校验和。
+
+### 13.4 对象存储
+
+产物使用 S3 兼容对象存储：生产接 S3 兼容服务，本地开发与测试用 MinIO。桶必须私有，禁止公开读、公开列举和永久 URL。对象键固定为 `taskId/attemptId/{kind}`，`kind` 仅 `patch` 与 `report`；日志摘要并入报告，不单独作为成功交付物。上传时计算 SHA-256 与字节数并与 `artifacts` 索引核对，下载前再次校验；`artifacts.uri` 只保存对象键或受控引用，不保存可直接访问的地址。下载只通过 `GET /api/v1/artifacts/{artifactId}/download` 授权后签发不超过 15 分钟的 presigned URL。产物在任务终态后保留 180 天（可配置），到期按任务前缀删除对象并标记索引，删除动作写审计。
 
 ---
 

@@ -27,7 +27,7 @@ function equalInventory(actual, expected, label) {
 }
 
 const sections = signoff.split(/^## /m).slice(1);
-assert.equal(sections.length, 6, "six signed sections required");
+assert.equal(sections.length, 7, "seven signed sections required (six v1.0 + v1.1 addendum)");
 for (const [i, s] of sections.entries()) {
   assert(s.startsWith(`${i + 1}. `), `section ${i + 1} out of order`);
   assert.match(s, /PRD:\d+-\d+/, `section ${i + 1} has no PRD anchor`);
@@ -38,23 +38,36 @@ for (const [, source, first, last] of cited) {
   assert(+first > 0 && +last >= +first && +last <= lines.length, `invalid ${source}:${first}-${last}`);
 }
 // Completion may change the task 41 checkbox, not the signed plan's contents.
-const baseline = plan.replace(/^- \[[xX]\] 41\./m, "- [ ] 41.");
+const baseline = plan.replace(/^- \[[ xX~]\] /gm, "- [ ] ");
 assert(signoff.includes(digest(prd)) && signoff.includes(digest(baseline)), "signed baseline changed");
+const v11Section = sections[6];
+assert(v11Section.includes(digest(prd)) && v11Section.includes(digest(baseline)),
+  "v1.1 section missing current PRD or plan digest");
 assert(sections[0].includes("兼任产品负责人、工程负责人") && sections[0].includes("按推荐补齐并签收"),
   "scope or signatory missing");
-console.log(`PASS signoff: 6 sections, ${cited.length} source ranges, 2 baseline digests`);
+console.log(`PASS signoff: ${sections.length} sections, ${cited.length} source ranges, 2 baseline digests`);
 
 const methods = /^(GET|POST|PATCH|PUT|DELETE)$/;
 const prdRoutes = rows(section(prd, "### 11.2 ", "### 11.3 ")).filter(([m]) => methods.test(m));
 const publicRoutes = rows(sections[1]).filter(([m]) => methods.test(m));
 const routeKey = ([m, path]) => `${m} ${path}`;
-const expectedRoutes = prdRoutes.map(routeKey).filter((r) => r !== "GET `/tasks/{taskId}/stages`");
+const authRoutes = ["POST `/auth/login`", "POST `/auth/refresh`", "POST `/auth/logout`", "GET `/auth/me`"];
+const prdRouteKeys = prdRoutes.map(routeKey);
+equalInventory(prdRouteKeys.filter((r) => authRoutes.includes(r)), authRoutes, "PRD auth routes");
+const expectedRoutes = prdRouteKeys.filter((r) => !authRoutes.includes(r) && r !== "GET `/tasks/{taskId}/stages`");
 expectedRoutes.push("GET `/platform/settings`", "GET `/metrics/north-star`");
 equalInventory(publicRoutes.map(routeKey), expectedRoutes, "public routes");
-const taskIds = new Set([...plan.matchAll(/^- \[[ xX]\] (\d+)\./gm)].map((m) => m[1]));
+const taskIds = new Set([...plan.matchAll(/^- \[[ xX~]\] (\d+)\./gm)].map((m) => m[1]));
 for (const route of publicRoutes) {
   assert.equal(route.length, 6, `missing route acceptance: ${routeKey(route)}`);
   assert(route.slice(2).every(Boolean), `empty route contract: ${routeKey(route)}`);
+  assert(route[2].split("、").every((id) => taskIds.has(id)), `unknown owner: ${routeKey(route)}`);
+}
+const signedAuthRoutes = rows(sections[6]).filter(([m]) => methods.test(m));
+equalInventory(signedAuthRoutes.map(routeKey), authRoutes, "v1.1 auth routes");
+for (const route of signedAuthRoutes) {
+  assert.equal(route.length, 6, `missing auth-route acceptance: ${routeKey(route)}`);
+  assert(route.slice(2).every(Boolean), `empty auth-route contract: ${routeKey(route)}`);
   assert(route[2].split("、").every((id) => taskIds.has(id)), `unknown owner: ${routeKey(route)}`);
 }
 const task23 = section(plan, "] 23.", "] 24.");
@@ -72,7 +85,7 @@ for (const [edge, rule] of [
   assert(transitions.includes(edge) && task23.includes(rule), `cancel contract mismatch: ${edge}`);
 }
 assert(!transitions.includes("`running` `cancelled`"), "running cancel cannot skip stop evidence");
-console.log(`PASS API: ${publicRoutes.length} public routes; tasks 23/25 agree on cancellation and download`);
+console.log(`PASS API: ${publicRoutes.length} public routes + ${signedAuthRoutes.length} v1.1 auth routes; tasks 23/25 agree on cancellation and download`);
 
 const names = (cells) => cells.flatMap((s) => [...s.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]));
 const prdEvents = names(rows(section(prd, "### 12.2 ", "### 12.3 ")).map((row) => row[1]));
@@ -112,6 +125,12 @@ for (const [quoted, , body] of extras) {
 }
 console.log(`PASS vocabulary: ${signedEvents.length} events; ordered transition samples; ${signedBase.length} base + ${extras.length} supplemental codes`);
 
+const coreTables = [...section(prd, "### 13.1 ", "### 13.2 ").matchAll(/^CREATE TABLE ([a-z_]+) \(/gm)]
+  .map((m) => m[1]);
+assert.equal(coreTables.length, 15, "15 core tables required");
+assert(coreTables.includes("users"), "users table missing");
+assert(prd.includes("核心表共 15 张"), "PRD table inventory must state 15 tables");
+assert(plan.includes("15 张表") && !plan.includes("14 张表"), "plan table count must be 15");
 const validate = new Ajv({ strict: true }).compile(schema);
 const step = { id: "verify", toolAllowlist: ["read"], resources: { cpuMillicores: 250, memoryMiB: 512 },
   timeoutSec: 60, checks: [{ command: ["bun", "test"], expectedExitCode: 0 }], failurePolicy: "stop" };
@@ -133,4 +152,4 @@ const invalid = [
 for (const [input, path] of invalid) {
   assert(!validate(input) && validate.errors?.some((e) => e.instancePath === path), `schema failed to reject ${path}`);
 }
-console.log(`PASS schema: compiled; 1 accepted and ${invalid.length} rejected structural examples`);
+console.log(`PASS schema: ${coreTables.length} core tables; compiled; 1 accepted and ${invalid.length} rejected structural examples`);

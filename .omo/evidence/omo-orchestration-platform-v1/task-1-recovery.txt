@@ -1,0 +1,312 @@
+Task 1 recovery - full-module TypeScript golden gate
+=====================================================
+
+Task: st_01a24877
+Worktree: C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1
+Branch: ulw/platform-v1-wave1
+HEAD: 1f744b07b143e9218ed9418faa36c4e4f001e484
+Date: 2026-12-05
+
+Outcome
+-------
+The concrete BOUNDARY false green is closed and the active worktree gate is
+green. The live console/src/lib/contract.ts is now pinned byte for byte (after
+CRLF normalization) to a static reviewed golden fixture. The previously
+accepted BOUNDARY module - canonical declarations inside a comment, live
+exports with double spaces, and an unsigned review_boundary_code7 code/status -
+regenerates and passes CHECK but fails the gate with:
+
+  contract_test.go:735: contract.ts vs reviewed golden module drifted at line 192
+  got: "/*"
+  want: "export type ApiErrorCode ="
+
+Why this strategy
+-----------------
+The old oracle searched for declaration markers by substring and compared only
+the selected spans. A comment could contain the canonical spans while the live
+exports differed, so BOUNDARY passed. No pinned local TypeScript compiler was
+available: node_modules has no typescript, and the only global compiler is
+TS 7.0.2 with the new native API (unpinned, different API). Context7 was not
+available, and no new library was introduced.
+
+The replacement is a dependency-free strict whole-module check: the complete
+reviewed module is a static fixture, not generator output. The live file must
+equal it exactly. Any comment, duplicate export, extra whitespace, alternate
+string spelling, unsigned union member, or unsigned map entry changes the bytes
+and fails. The existing Go and PRD/M0 signed-source assertions are retained and
+now run against the reviewed golden text; the live module inherits them because
+it must equal that text. The signed oracle still derives from the PRD 11.6 and
+M0 signoff documents, separately from Go code generation.
+
+Changes (persistent, uncommitted)
+---------------------------------
+controlplane/internal/contract/contract_test.go
+  - added goldenModulePath and readGoldenModule;
+  - added exact normalized-byte comparison of the committed
+    console/src/lib/contract.ts with the reviewed golden;
+  - the existing signed error-union/map, envelope, event and helper
+    assertions now read the reviewed golden text (live == golden first).
+controlplane/internal/contract/testdata/contract.ts.golden
+  - static reviewed module, 8191 bytes, SHA-256
+    1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5;
+  - identical to the previously reviewed clean generated artifact and to the
+    current live console/src/lib/contract.ts.
+.omo/evidence/omo-orchestration-platform-v1/task-1-recovery.txt
+  - this receipt.
+
+No dependency, generator, contract.go, generated fixture or live TypeScript
+change was made in the active worktree. No commit, PR, publish, or delegation.
+
+Active worktree verification (exact commands, direct exits)
+------------------------------------------------------------
+From .../platform-v1-wave1/controlplane:
+
+  gofmt -l internal/contract/contract_test.go
+    exit 0, no output
+  go vet ./internal/contract/
+    exit 0
+  go test ./internal/contract/ -run TestContractFrozen -count=1
+    exit 0
+    ok github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract 1.633s
+  go test ./internal/contract/ -count=1
+    exit 0
+    ok github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract 0.395s
+  go run ./internal/contract/cmd/contractgen -check
+    exit 0
+    CURRENT console/src/lib/contract.ts
+    CURRENT controlplane/internal/contract/fixtures/envelope.json
+    CURRENT controlplane/internal/contract/fixtures/errors.json
+    CURRENT controlplane/internal/contract/fixtures/events.json
+
+Scratch reproduction (owned root C:/tmp/qa-task1-recovery-st_01a24877)
+-----------------------------------------------------------------------
+Each case was a fresh copy of controlplane/, console/, .omo/prd/ and
+.omo/plans/. The harness ran Go commands from the case's controlplane/.
+WRITE = go run ./internal/contract/cmd/contractgen
+CHECK = go run ./internal/contract/cmd/contractgen -check
+GATE  = go test ./internal/contract/ -run TestContractFrozen -count=1
+
+positive
+  WRITE 0 / CHECK 0 / GATE 0 (ok, 1.393s)
+
+BOUNDARY (comment hides canonical spans; live double spaces plus unsigned code)
+  WRITE 0 / CHECK 0 / GATE 1
+  contract_test.go:735: contract.ts vs reviewed golden module drifted at line 192
+  got: "/*"
+  want: "export type ApiErrorCode ="
+  Readback: live union line 244 is | "review_boundary_code7"; live map line 269
+  is "review_boundary_code7": 418; generated module SHA-256
+  127aee8fb85457385d8109aa5c290d9818c63ef38aefbb78183461ead3c86d76.
+  CHECK passed because the regenerated live file matched the mutated generator;
+  the gate failed because it did not match the reviewed module.
+
+B1 (unsigned code in both live union and map)
+  WRITE 0 / CHECK 0 / GATE 1
+  contract_test.go:735: contract.ts vs reviewed golden module drifted at line 193
+  got: "  | \"unsanctioned_gate_probe\""
+  want: "  | \"project_not_allowed\""
+
+BX (same with a digit in the unsigned code)
+  WRITE 0 / CHECK 0 / GATE 1
+  contract_test.go:735: contract.ts vs reviewed golden module drifted at line 193
+  got: "  | \"unsanctioned_gate_probe2\""
+  want: "  | \"project_not_allowed\""
+
+B2 (required attemptId omitted from the wire)
+  GATE 1
+  contract_test.go:431: wire envelope omits required field "attemptId"; got keys [at cursor payload taskId type v]
+  WRITE 0 / CHECK 0 / GATE_AFTER_REGEN 1 (same wire assertion)
+
+B4 (step_finished removed from EventTypes)
+  GATE 1
+  contract_test.go:397: Go event vocabulary mismatch
+  got lacks step_finished; want includes step_finished
+  WRITE 0 / CHECK 0 / GATE_AFTER_REGEN 1 (same vocabulary assertion)
+
+Harness result: DONE PASS (all expected statuses and reasons matched).
+
+Scope and provenance
+--------------------
+HEAD 1f744b07b143e9218ed9418faa36c4e4f001e484; git diff --name-status HEAD
+is empty; no commit. Active hashes after the change:
+  controlplane/internal/contract/contract_test.go c6fd685295948cc8a284466d42aedd721b59f0207b89ef6281fe0b9727017c30
+  controlplane/internal/contract/testdata/contract.ts.golden 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+  controlplane/internal/contract/contract.go ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f
+  controlplane/internal/contract/generate.go b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd
+  console/src/lib/contract.ts 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+The generator, Go contract and live TypeScript are unchanged; the test and
+golden are the only task-1 source writes.
+
+Cleanup
+-------
+The owned scratch root C:/tmp/qa-task1-recovery-st_01a24877 was removed after
+the receipt was captured and confirmed absent (scratch exists after removal:
+false). No scratch copies or backups remain.
+
+Addendum - verifier golden-refresh bypass repair
+------------------------------------------------
+Review: task-1-recovery-gate-review.md (REJECT, false-positive). The prior
+signed-span assertion sliced spans from the golden, so copying a mutated
+module over the golden made it pass. This repair builds the expected
+ApiErrorCode union and API_ERROR_HTTP map only from signedErrorOrder (PRD 11.6
++ M0), then scans the live module by token position (comments and strings
+skipped) and requires exact block equality. Missing/duplicate declarations,
+unexpected content between them, alternate spellings, and any second live
+reference to API_ERROR_HTTP (Object.assign tail) fail closed. Whole-module
+golden equality remains only as a secondary guard after the signed assertion.
+
+Active worktree after the repair (from controlplane/):
+  gofmt -l internal/contract/contract_test.go                   exit 0, no output
+  go vet ./internal/contract/                                   exit 0
+  go test ./internal/contract/ -run TestContractFrozen -count=1 exit 0, 1.396s
+  go test ./internal/contract/ -count=1                         exit 0, 0.708s
+  go run ./internal/contract/cmd/contractgen -check             exit 0, four CURRENT
+New contract_test.go SHA-256
+4ddb434e4eafd49d1dcf35b0f53a140963a895f3c52c98f830f45c88fa463b0f
+(supersedes c6fd... in the prior section).
+
+Scratch closure (C:/tmp/qa-task1-repair2-st_01a24877):
+  positive                         WRITE 0 / CHECK 0 / GATE 0 (ok, 1.412s)
+  boundary_refreshed_golden        WRITE 0 / REFRESH_GOLDEN 0 / CHECK 0 / GATE 1
+    contract_test.go:925 live union drifted at line 1
+    got: "export type  ApiErrorCode ="
+    want: "export type ApiErrorCode ="
+  tail_refreshed_golden            WRITE 0 / REFRESH_GOLDEN 0 / CHECK 0 / GATE 1
+    contract_test.go:924 API_ERROR_HTTP has 2 live references outside
+    comments and strings; the signed map must be declared exactly once
+  unsigned_digit                   WRITE 0 / CHECK 0 / GATE 1
+    contract_test.go:925 live union line 2
+    got: "  | \"review_unsigned_code7\""
+    want: "  | \"project_not_allowed\""
+  map_only                         WRITE 0 / CHECK 0 / GATE 1
+    contract_test.go:926 live map line 2
+    got: "  \"review_unsigned_code7\": 418,"
+    want: "  \"project_not_allowed\": 403,"
+  escape_spelling                  WRITE 0 / CHECK 0 / GATE 1
+    contract_test.go:925 live union line 4
+    got: "  | \"\\U00000066orbidden\""
+    want: "  | \"forbidden\""
+  attempt_id_omitempty             GATE 1; after WRITE 0 / CHECK 0, GATE 1
+    contract_test.go:618 wire envelope omits required field "attemptId";
+    got keys [at cursor payload taskId type v]
+  removed_step_finished            GATE 1; after WRITE 0 / CHECK 0, GATE 1
+    contract_test.go:584 Go event vocabulary mismatch; got lacks
+    step_finished, want includes step_finished
+Harness result: DONE PASS (all expected statuses and reasons matched).
+For both refreshed-golden cases the scratch golden was byte-identical to the
+mutated live module:
+  BOUNDARY live/golden SHA-256
+  127aee8fb85457385d8109aa5c290d9818c63ef38aefbb78183461ead3c86d76
+  TAIL live/golden SHA-256
+  bff853a89b78ffdeb09aa3dc3b45731b05e95fe0300d0b1e116ae72a325e261c
+The BOUNDARY live module contained the unsigned member/map key at lines
+244/269; the TAIL module ended with Object.assign(API_ERROR_HTTP, ...). Both
+still exit 1 at the signed-declaration assertion, independent of the golden.
+
+Cleanup: owned scratch root C:/tmp/qa-task1-repair2-st_01a24877 was removed
+and confirmed absent. No scratch copies or backups remain.
+
+Addendum - pinned reviewed-module digest (task st_01a248d1)
+------------------------------------------------------------
+Problem: independent review 2 proved the TypeScript gate could stay green while
+the runtime map gained a 23rd key via an identifier escape
+(Object.assign(API_ERR\u004fR_HTTP, ...)) or direct eval. Static scanning of
+TypeScript cannot be made sound.
+
+Fix: controlplane/internal/contract/contract_test.go now pins the reviewed
+module's normalized SHA-256 in goldenModuleSHA256:
+
+  1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+
+readGoldenModule asserts the golden file's normalized (CRLF->LF) content hashes
+to exactly that value, and the subtest reads the golden first, before
+CheckGenerated and before any declaration comparison. The existing signed
+declaration assertions and the live-equals-golden assertion run after it. The
+comment in the test states the reviewed module is non-regenerable: refreshing
+or editing the golden changes its hash, so any byte change in the live module
+or golden is rejected even when the live module matches a mutated generator.
+
+Active worktree positives (from .../platform-v1-wave1/controlplane):
+  go test ./internal/contract/ -run TestContractFrozen -count=1
+    exit 0, ok ... 1.438s
+  go test ./internal/contract/ -count=1
+    exit 0, ok ... 0.430s
+  go run ./internal/contract/cmd/contractgen -check
+    exit 0, CURRENT console/src/lib/contract.ts, envelope.json, errors.json,
+    events.json
+  go vet ./internal/contract/
+    exit 0, no diagnostics
+  gofmt -l internal/contract/contract_test.go
+    exit 0, no output
+
+Scratch proof: one owned root C:/tmp/qa-task1-pin-st_01a248d1. Each case was a
+fresh copy of controlplane/, console/, .omo/prd/ and .omo/plans/; Go commands
+ran from the case's controlplane/. WRITE = go run ./internal/contract/cmd/
+contractgen; CHECK = same with -check; GATE = go test ./internal/contract/
+-run TestContractFrozen -count=1; REFRESH_GOLDEN = copy the case's live
+console/src/lib/contract.ts over testdata/contract.ts.golden.
+
+Evasion 1, literal per task (append to live module, refresh golden, generator
+untouched):
+  append: Object.assign(API_ERR\u004fR_HTTP, { "review_escape_key7": 418 })
+  REFRESH_GOLDEN 0 / GATE exit 1
+  first failing line:
+    contract_test.go:908: reviewed golden module testdata/contract.ts.golden normalized SHA-256 is be218e6d73298150540c9d4df870014ad0192610ec8df0945dea3f2037325d12, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5: the reviewed module is non-regenerable, so any byte change in the live module or golden must fail this gate
+  runtime: {"key":"review_escape_key7","own":true,"status":418,"count":23}
+
+Evasion 2, literal per task (append to live module, refresh golden):
+  append: eval('Object.assign(API_ERROR_HTTP, { "review_eval_key7": 418 })')
+  REFRESH_GOLDEN 0 / GATE exit 1
+  first failing line:
+    contract_test.go:908: reviewed golden module testdata/contract.ts.golden normalized SHA-256 is 48158cc3786deeffdfc1966836cb185fdd24f98b0850463375753c93b5879eb7, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5: the reviewed module is non-regenerable, so any byte change in the live module or golden must fail this gate
+  runtime: {"key":"review_eval_key7","own":true,"status":418,"count":23}
+
+Verifier-faithful variants (the scratch generator emits the same tail, so
+WRITE and CHECK are green and only the pinned digest stops the gate):
+  evasion1gen
+    WRITE 0 / REFRESH_GOLDEN 0 / CHECK 0 / GATE exit 1
+    first failing line:
+      contract_test.go:908: reviewed golden module testdata/contract.ts.golden normalized SHA-256 is be218e6d73298150540c9d4df870014ad0192610ec8df0945dea3f2037325d12, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5: the reviewed module is non-regenerable, so any byte change in the live module or golden must fail this gate
+    runtime: {"key":"review_escape_key7","own":true,"status":418,"count":23}
+  evasion2gen
+    WRITE 0 / REFRESH_GOLDEN 0 / CHECK 0 / GATE exit 1
+    first failing line:
+      contract_test.go:908: reviewed golden module testdata/contract.ts.golden normalized SHA-256 is 48158cc3786deeffdfc1966836cb185fdd24f98b0850463375753c93b5879eb7, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5: the reviewed module is non-regenerable, so any byte change in the live module or golden must fail this gate
+    runtime: {"key":"review_eval_key7","own":true,"status":418,"count":23}
+
+Regressions (generator-emitted, golden refreshed, CHECK green, gate red):
+  BOUNDARY: block comment holds the canonical union and map; live union and
+  map start with unsigned review_boundary_code7 at 418 and the live union header
+  is double-spaced:
+    WRITE 0 / REFRESH_GOLDEN 0 / CHECK 0 / GATE exit 1
+    first failing line:
+      contract_test.go:908: reviewed golden module testdata/contract.ts.golden normalized SHA-256 is 12610fe87a37fcf4b6315476954903b042a0ab5df3630ea90b28b8d657ac20e9, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5: the reviewed module is non-regenerable, so any byte change in the live module or golden must fail this gate
+    runtime: {"key":"review_boundary_code7","own":true,"status":418,"count":23}
+  Object.assign tail with unsigned review_tail_code7 at 418:
+    WRITE 0 / REFRESH_GOLDEN 0 / CHECK 0 / GATE exit 1
+    first failing line:
+      contract_test.go:908: reviewed golden module testdata/contract.ts.golden normalized SHA-256 is 5ce06e150929fdbf87cdb682629ea4cfa65a32b21b4949d408f1e9564f8e7589, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5: the reviewed module is non-regenerable, so any byte change in the live module or golden must fail this gate
+    runtime: {"key":"review_tail_code7","own":true,"status":418,"count":23}
+
+Neither evasion passed: both literal and generator-emitted forms exit 1 at the
+pinned digest before any comparison, while the runtime module still exposes the
+unsigned 23rd key. The earlier BOUNDARY and Object.assign cases still exit 1.
+
+Scope and hashes (active worktree, uncommitted):
+  controlplane/internal/contract/contract_test.go
+    8ceb88b9697038d407731fba478d7e6253d2ac173bcf6c953517f818e97e1134 (edited)
+  controlplane/internal/contract/testdata/contract.ts.golden
+    1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 (unchanged)
+  console/src/lib/contract.ts
+    1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 (unchanged)
+  controlplane/internal/contract/contract.go
+    ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f (unchanged)
+  controlplane/internal/contract/generate.go
+    b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd (unchanged)
+No tracked changes (git status shows no tracked modifications), no commit, no
+dependency install, no product or generator change.
+
+Cleanup
+-------
+Owned scratch root C:/tmp/qa-task1-pin-st_01a248d1 was removed after this
+addendum was captured and confirmed absent (SCRATCH_EXISTS_AFTER=False).

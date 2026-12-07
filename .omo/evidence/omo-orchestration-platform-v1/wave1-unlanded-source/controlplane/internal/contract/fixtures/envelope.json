@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "required": [
+    "v",
+    "taskId",
+    "attemptId",
+    "cursor",
+    "type",
+    "at",
+    "payload"
+  ],
+  "optional": [
+    "step",
+    "turnId",
+    "toolCallId"
+  ],
+  "nullable": [
+    "attemptId"
+  ],
+  "fields": [
+    {
+      "name": "v",
+      "type": "1",
+      "optional": false,
+      "nullable": false
+    },
+    {
+      "name": "taskId",
+      "type": "string",
+      "optional": false,
+      "nullable": false
+    },
+    {
+      "name": "attemptId",
+      "type": "string | null",
+      "optional": false,
+      "nullable": true
+    },
+    {
+      "name": "cursor",
+      "type": "number",
+      "optional": false,
+      "nullable": false
+    },
+    {
+      "name": "type",
+      "type": "TaskEventType",
+      "optional": false,
+      "nullable": false
+    },
+    {
+      "name": "at",
+      "type": "string",
+      "optional": false,
+      "nullable": false
+    },
+    {
+      "name": "step",
+      "type": "string",
+      "optional": true,
+      "nullable": false
+    },
+    {
+      "name": "turnId",
+      "type": "string",
+      "optional": true,
+      "nullable": false
+    },
+    {
+      "name": "toolCallId",
+      "type": "string",
+      "optional": true,
+      "nullable": false
+    },
+    {
+      "name": "payload",
+      "type": "Record<string, unknown>",
+      "optional": false,
+      "nullable": false
+    }
+  ]
+}

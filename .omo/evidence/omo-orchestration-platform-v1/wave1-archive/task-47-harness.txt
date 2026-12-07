@@ -1,0 +1,149 @@
+Task 47 harness evidence (in-checkpoint repair for BX1/BX2)
+===========================================================
+
+Scope
+-----
+Worktree: C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1
+Branch HEAD: 1f744b07b143e9218ed9418faa36c4e4f001e484 (unchanged)
+Only product/test write: controlplane/internal/contract/contract_test.go
+Evidence write: this file
+No commit, no landing, no main-checkout write, no delegation. Task 1 remains [~];
+its wave product artifacts were not edited or regenerated (hashes below).
+
+Why the previous repair was rejected
+------------------------------------
+The independent gate review (.omo/evidence/omo-orchestration-platform-v1/
+task-47-gate-review.md) proved two false greens in the permissive mini-parser:
+- BX1: `docSection(..., "\n\n")` truncated the union at the first empty line, so a
+  member emitted after that blank line was never seen.
+- BX2: `strconv.Unquote` read Go escapes in a TypeScript literal, so a raw
+  `"\U00000066orbidden"` compared equal to `forbidden` while TypeScript read it
+  as `U00000066orbidden` and the runtime map lost the signed key.
+
+Repair
+------
+The mini-parser is gone. Both generated error declarations are now compared as
+complete blocks against a canonical rendering built independently from the
+PRD 11.6 + M0 oracle:
+- `signedErrorOrder` returns the signed codes and statuses in PRD order then M0
+  order, rejecting duplicates, and still asserts exactly 22 entries.
+  `signedErrorStatuses` is now a keyed view of the same oracle.
+- `canonicalErrorDeclarations` renders the exact union and HTTP map text from
+  that oracle using the generator's declared layout (two-space indent,
+  `  | "code"`, `  "code": status,`, trailing blank line / closing brace).
+- `declarationBlock` takes the whole span from a unique declaration start to the
+  next unique declaration marker, so no blank line can end the block early.
+- `assertDeclaration` requires byte equality and reports the first differing
+  line, so extra members, reordering, alternate spellings, blank-line
+  insertion, and status drift all fail.
+No regex broadening and no permissive literal interpretation remain for these
+declarations. The Go wire-envelope checks, the explicit-null `attemptId` check,
+the `step_finished` vocabulary check, and all other signed checks are unchanged.
+
+Positive checks on the real worktree (direct subprocess exits)
+--------------------------------------------------------------
+From controlplane/:
+- `gofmt -l internal/contract/`                                     exit 0, no output
+- `go vet ./internal/contract/`                                     exit 0
+- GATE  `go test ./internal/contract/ -run TestContractFrozen -count=1`
+  exit 0, first line: `ok  github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract  1.395s`
+- CHECK `go run ./internal/contract/cmd/contractgen -check`
+  exit 0, four `CURRENT` lines (contract.ts, envelope.json, errors.json, events.json)
+- `go test ./internal/contract/ -count=1`                           exit 0,
+  first line: `ok  github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract  0.323s`
+
+Negative verification (fresh scratch copies, after repair)
+----------------------------------------------------------
+Every case used a fresh copy of the real controlplane/, console/ and .omo/ under
+the owned root C:/tmp/qa-task47-contract-harness/<case>. Order per case was
+WRITE (regenerate), CHECK, GATE, all as direct subprocesses with true exit codes.
+CHECK exited 0 and reported all four files CURRENT in every case, so each
+failure is a contract assertion after successful generation, not stale output or
+a compile error.
+
+BX1 - unsigned union member after an empty line
+  generate.go emits `  | "review_after_blank7"` immediately after the standalone
+  newline write, plus another empty line, before the map header. Map untouched.
+  WRITE 0 / CHECK 0 (four CURRENT) / GATE 1.
+  Readback: union suffix is `  | "method_not_allowed"\n\n  | "review_after_blank7"\n\nexport const API_ERROR_HTTP...`
+  First failure: `contract_test.go:794: contract.ts ApiErrorCode declaration vs signed union drifted at line 25`
+  got `  | "review_after_blank7"`, want empty line. The blank line no longer ends
+  the block, so the extra member is accounted for.
+
+BX2 - both declarations use a Go-style escape
+  Both ErrorDefinitions loops render `forbidden` as `"\U00000066orbidden"` and
+  skip normal formatting, retaining 403.
+  WRITE 0 / CHECK 0 (four CURRENT) / GATE 1.
+  Readback: line 195 `  | "\U00000066orbidden"`, line 219 `  "\U00000066orbidden": 403,`
+  First failure: `contract_test.go:794: contract.ts ApiErrorCode declaration vs signed union drifted at line 4`
+  got `  | "\U00000066orbidden"`, want `  | "forbidden"`. Byte comparison
+  rejects the alternate spelling that TypeScript reads as a different string.
+
+M1 - digit code in both outputs
+  Emit `  | "unsanctioned_gate_probe2"` and `  "unsanctioned_gate_probe2": 418,`.
+  WRITE 0 / CHECK 0 / GATE 1.
+  First failure: `contract_test.go:794: contract.ts ApiErrorCode declaration vs signed union drifted at line 2`
+  got `  | "unsanctioned_gate_probe2"`, want `  | "project_not_allowed"`.
+
+M2 - digit code map-only
+  Emit only `  "unsanctioned_gate_probe2": 418,` after the map header.
+  WRITE 0 / CHECK 0 / GATE 1.
+  First failure: `contract_test.go:796: contract.ts API_ERROR_HTTP declaration vs signed map drifted at line 2`
+  got `  "unsanctioned_gate_probe2": 418,`, want `  "project_not_allowed": 403,`.
+
+M3 - alternate valid spelling outside the former range, union only
+  Emit `  | "unsanctioned-gate-probe"`; map untouched.
+  WRITE 0 / CHECK 0 / GATE 1.
+  First failure: `contract_test.go:794: contract.ts ApiErrorCode declaration vs signed union drifted at line 2`
+  got `  | "unsanctioned-gate-probe"`, want `  | "project_not_allowed"`.
+
+M4 - required attemptId omitted
+  Replace `json:"attemptId"` with `json:"attemptId,omitempty"` on TaskEvent.
+  WRITE 0 / CHECK 0 / GATE 1.
+  First failure: `contract_test.go:411: wire envelope omits required field "attemptId"; got keys [at cursor payload taskId type v]`
+  Observed on the marshaled initial queued event, before reflection.
+
+M5 - missing step_finished
+  Delete only `EventStepFinished,` from EventTypes.
+  WRITE 0 / CHECK 0 / GATE 1.
+  Readback: `step_finished` count 0 in both generated contract.ts and events.json.
+  First failure: `contract_test.go:377: Go event vocabulary mismatch`; got jumps
+  from `step_failed` to `step_started`, want includes `step_finished`.
+
+Stale artifact detection
+------------------------
+Fresh scratch copy: WRITE 0, CHECK 0. Then one `    "step_finished",` line was
+removed from the generated events.json without regenerating.
+CHECK exit 1, stderr: `STALE controlplane/internal/contract/fixtures/events.json: stale generated output (rerun contractgen)`
+plus `exit status 1`. GATE exit 1 with
+`contract_test.go:688: generated artifacts are stale:`. An unrelated sentinel
+`controlplane/fixtures/unrelated.dirty-path` was byte-identical before and after
+generation, so generation does not rewrite unrelated paths.
+
+Scope and provenance
+--------------------
+Product/generated artifacts are unchanged from the independent gate review:
+- contract.go                        ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f
+- generate.go                        b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd
+- console/src/lib/contract.ts        1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+- fixtures/events.json               8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f
+(the other four task-1 artifacts were not touched either; this repair changed
+only the test.)
+Current contract_test.go SHA-256:
+ffe45ad049da0166800104a55d9445b70b5462f0b730ceacd8d4041daeb76f9c
+`git diff --name-status HEAD` is empty; HEAD is unchanged; the untracked path
+set is the same 18 pre-existing task-1/evidence paths plus this evidence file.
+No active artifact was regenerated during the repair or verification.
+
+Cleanup
+-------
+The owned scratch root C:/tmp/qa-task47-contract-harness was removed and checked
+absent (`CLEANUP_ABSENT=True`). No scratch copies or backups remain.
+
+Checks not run
+--------------
+- Standalone TypeScript compile/runtime witness of the BX2 module (the Go test
+  now rejects the spelling before compilation; the gate review's tsc/runtime
+  receipts remain the independent evidence for that case).
+- Full `go test ./...` beyond `./internal/contract/`.
+- Repeated generation stress loops on the active worktree.

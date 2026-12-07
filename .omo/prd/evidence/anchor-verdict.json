@@ -1,0 +1,30 @@
+{
+  "total": 22,
+  "bad": 0,
+  "checks": [
+    [
+      "gateway.ts:167 是 bash_end 分支",
+      true
+    ],
+    [
+      "manager.ts:166 回显 request",
+      true
+    ],
+    [
+      "manager.ts:436 先置已回收",
+      true
+    ],
+    [
+      "types.ts:30 env 可覆盖",
+      true
+    ],
+    [
+      "sse.ts:4 用 seq 作 id",
+      true
+    ],
+    [
+      "netpol:11 仅 Ingress",
+      true
+    ]
+  ]
+}

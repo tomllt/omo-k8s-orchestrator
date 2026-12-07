@@ -1,0 +1,55 @@
+{
+  "auditedAt": "2026-12-05",
+  "object": ".omo/prd/omo-orchestration-platform-prd.md",
+  "defects": {
+    "total": 33,
+    "blocker": 4,
+    "major": 18,
+    "minor": 11,
+    "fixed": 33,
+    "open": 0
+  },
+  "gates": {
+    "sections": {
+      "required": 21,
+      "missing": 0,
+      "ordered": true,
+      "empty": 0
+    },
+    "requirements": {
+      "total": 51,
+      "p0": 35,
+      "p1": 11,
+      "p2": 5,
+      "p0WithoutAcceptance": 0,
+      "sequential": true
+    },
+    "versionsAligned": true,
+    "vocabulary": {
+      "codes": 13,
+      "events": 42,
+      "undefinedRefs": 0,
+      "terminalWithoutEvent": 0
+    },
+    "traceability": {
+      "p0InMatrix": 35,
+      "matrixRows": 35,
+      "badEndpointRefs": 0
+    },
+    "milestones": {
+      "p0Assigned": 35,
+      "duplicates": 0,
+      "missing": 0
+    },
+    "anchors": {
+      "total": 36,
+      "missing": 0
+    },
+    "crossRefs": {
+      "broken": 0
+    },
+    "placeholders": 0
+  },
+  "verdict": "GATE PASS",
+  "command": "cd .omo/prd && bun run audit.mjs"
+}

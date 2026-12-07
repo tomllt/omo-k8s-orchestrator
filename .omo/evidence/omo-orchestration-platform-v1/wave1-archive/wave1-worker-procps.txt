@@ -1,0 +1,215 @@
+# Wave 1 worker `procps` A/B experiment - omo-orchestration-platform-v1
+
+Status: COMPLETED (single bounded run, no duplicate launched)
+Run start (UTC): 2026-12-05T16:00:28Z
+Run end (UTC):   2026-12-05T16:02:13Z
+Wall clock: 105s (script) / 480s hard `timeout` not reached
+
+- Worktree: C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1
+- HEAD before/after: 1f744b07b143e9218ed9418faa36c4e4f001e484 (unchanged)
+- Container: qa-wave1-worker-procps (disposable; removed in trap)
+- Scratch dir: C:/tmp/qa-wave1-worker-procps (created by harness; removed in trap)
+- Image: oven/bun:1.4-debian, digest sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
+  (IMAGE_DIGEST_MATCH true; no build, no Dockerfile change, no image added or removed)
+- Delta vs control: `procps` installed inside this one container only
+- Unchanged vs control: test sources, `bun install --frozen-lockfile`, UID 1000, scoped test command
+- Network use: apt package install + frozen-lockfile install only. No credentials, no cluster, no external service.
+
+## Exact command and session handle (recovered)
+
+```text
+timeout 480 bash C:/tmp/qa-wave1-worker-procps.sh > C:/tmp/qa-wave1-worker-procps-run.log 2>&1; echo SCRIPT_WRAPPER_EXIT=$?
+```
+
+- Launched via `tool.bash` -> auto-detached as session **bash_4**
+- Final session status: `completed exit_code: 0`, output `SCRIPT_WRAPPER_EXIT=0`
+- Completion watcher: session bash_5 (monitor on the log marker), final status `completed exit_code: 0`, `READY`
+- No rerun, no second container, no delegation. The earlier "parent watcher timed out" was a watcher-side
+  timeout only: the experiment itself finished and wrote its full receipt into the log at 16:02:13Z.
+
+## Preconditions
+
+```text
+DOCKER_VERSION 29.9.2|29.9.2
+PRE_EXISTING_CONTAINER <none>
+PRE_EXISTING_SCRATCH true   <-- receipt artifact, see note below
+PRE_IMAGE_ID sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
+IMAGE_DIGEST_MATCH true
+HOST_TEST_SHA e5dcce7d29e690aabd19f4fac9be54e86b784928b7f34a6e68343a10fd0f8a19
+GIT_HEAD 1f744b07b143e9218ed9418faa36c4e4f001e484
+```
+
+`PRE_EXISTING_SCRATCH true` is a harness ordering artifact, not a leftover: the script runs
+`mkdir -p "$SCRATCH"` before it evaluates the "pre-existing" check. No earlier run of this name existed;
+`docker ps -a` before start reported `<none>`.
+
+## Scope before run (git status --porcelain)
+
+```text
+?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-desktop.png
+?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-mobile.png
+?? .omo/evidence/omo-orchestration-platform-v1/wave1-debian-handshake.txt
+?? .omo/evidence/omo-orchestration-platform-v1/wave1-preflight.txt
+```
+
+## Container start and stage (no bind mount, same cached image)
+
+```text
+CONTAINER_RUN exit=0
+CONTAINER_OS PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+CONTAINER_BUN 1.4.5
+CONTAINER_PS_BEFORE sh: 1: ps: not found
+STAGE exit=0
+STAGED_TEST_SHA e5dcce7d29e690aabd19f4fac9be54e86b784928b7f34a6e68343a10fd0f8a19
+STAGED_FILES 15
+```
+
+Stage used `tar -C <worktree> -cf - package.json bun.lock tsconfig.json src test | docker exec -i ... tar -C /app -xf -`.
+Staged set = 15 files, identical to the worktree's 15 files in those paths; staged test sha256 equals the
+host test sha256, i.e. test sources unchanged.
+
+## Delta: `procps` inside this container only
+
+```text
+APT_PROCPS exit=0 elapsed=9s
+  Unpacking libncursesw6:amd64 (6.5+20250216-2) ...
+  Unpacking libproc2-0:amd64 (2:4.0.4-9) ...
+  Unpacking procps (2:4.0.4-9) ...
+  Setting up libproc2-0:amd64 (2:4.0.4-9) ...
+  Setting up libncursesw6:amd64 (6.5+20250216-2) ...
+  Setting up procps (2:4.0.4-9) ...
+CONTAINER_PS_AFTER /usr/bin/ps
+      0 Ss   Sat Dec  5 16:00:31 2026
+PROCPS_VERSION ps from procps-ng 4.0.4
+```
+
+The exact probe the control run could not execute (`ps -o ppid=,stat=,lstart= -p 1`) now returns
+`0 Ss Sat Dec  5 16:00:31 2026`. This is the sole intentional difference from the control.
+
+## Frozen-lockfile install (same command as control)
+
+```text
+bun install v1.4.5 (a7733435c)
+
++ @code-yeongyu/senpi@2026.12.1-6
+
+216 packages installed [75.82s]
+INSTALL exit=0 elapsed=76s
+SENPI_VERSION 2026.12.1-6
+```
+
+## Same unchanged scoped test under UID 1000
+
+Command (identical to control):
+
+```text
+docker exec -u 1000 qa-wave1-worker-procps sh -c 'cd /app && bun test --timeout 180000 ./test/worker-real-senpi.test.ts'
+```
+
+```text
+TEST_EXIT=1
+TEST_WRAPPER elapsed=8s
+TEST_OUTPUT_BEGIN
+bun test v1.4.5 (a7733435c)
+
+test/worker-real-senpi.test.ts:
+5517 | `));if(command.kind!=="check"){let signal2=AbortSignal.timeout(15e3),modelRuntime=await ModelRuntime.create({allowModelNetwork:!1,signal:signal2}),credential2=await resolveCredentialForPrint(parsed2,modelRuntime,command.kind,command.minExpiryMs,signal2);return process.stdout.write(`${credential2}
+5518 | `),!0}let{result:result3,accounts=[],credential}=await runAuthCheck(parsed2,{refresh:!command.noRefresh,json:command.json,credential:command.credentials}),output2=command.json?JSON.stringify({...result3,accounts,...credential?{credentials:credential}:{}}):credential??result3.status;process.stdout.write(`${output2}
+5519 | `),process.exitCode=result3.status==="ready"?0:result3.status==="not_ready"?1:2}catch(error64){let message3=error64 instanceof AuthCommandError?error64.message:"Failed to resolve credential";console.error(source_default.red(`Error: ${message3}`)),process.exitCode=command.kind==="check"?2:1}return!0}async function prepareInitialMessage(parsed2,autoResizeImages,stdinContent){if(parsed2.fileArgs.length===0)return buildInitialMessage({parsed:parsed2,stdinContent});let{text:text9,images}=await processFileArguments(parsed2.fileArgs,{autoResizeImages});return buildInitialMessage({parsed:parsed2,fileText:text9,fileImages:images,stdinContent})}async function findLocalSessionByExactId(sessionId,cwd,sessionDir){let localSessions=sessionDir?await SessionManager.listAll(sessionDir):await SessionManager.list(cwd),localMatch=localSessions.find(s11=>s11.id===sessionId)??localSessions.find(s11=>sessionFileNameId(s11.path)===sessionId);return localMatch?{type:"local",path:localMatch.path}:void 0}function findSessionByIdOrFileN
+5520 | `)}}),printTimings();let hostOptions={presenterBootstrapFd,mcpPresenterEnforcement,...presenterAccountAuthority===void 0?{}:{presenterAccountAuthority},agentDir,createRuntime:createCliRuntimeFactory(runtimeConfiguration,{...hostModelRuntime===void 0?{}:{modelRuntime:hostModelRuntime}}),...sessionRuntime==="worker"?{workerConfiguration:runtimeConfiguration}:{},cwd,creationModel:parsed2.provider&&parsed2.model?{provider:parsed2.provider,modelId:parsed2.model}:void 0,initialThinkingLevel:parsed2.thinking,listen:parsed2.listen,toolRuntime};await runMultiSessionHost2(parsed2.headless?headlessHostOptions2(hostOptions):hostOptions)}let envSessionDir=process.env[ENV_SESSION_DIR],sessionDir=(parsed2.sessionDir?normalizePath(parsed2.sessionDir):void 0)??(envSessionDir?expandTildePath(envSessionDir):void 0)??startupSettingsManager.getSessionDir(),sessionManager=await createSessionManager(parsed2,cwd,sessionDir,startupSettingsManager,appMode),missingSessionCwdIssue=getMissingSessionCwdIssue(sessionManager,cwd);if(missing
+5521 | `)});if(!offlineMode&&(appMode==="rpc"||appMode==="interactive")&&startSubscriptionUsagePolling({agentDir,report:appMode==="interactive"?()=>{}:message3=>{process.stderr.write(`${message3}
+5522 | `)}}),appMode==="rpc"){let{runRpcMode:runRpcMode2}=await Promise.resolve().then(()=>(init_rpc_mode(),rpc_mode_exports));printTimings(),rpcStartupStall?.ready(),await runRpcMode2(runtime,toolRuntime)}else if(appMode==="interactive"){let{InteractiveMode:InteractiveMode2}=await Promise.resolve().then(()=>(init_interactive_mode(),interactive_mode_exports)),interactiveMode=new InteractiveMode2(runtime,{mcpPresenterEnforcement:parsed2.mcpPresenterEnforcement,migratedProviders,authNotices:await interactiveAuthNotices(services.authStorage),legacyPiEditNotice:legacyPiEditStartupNotice(),modelFallbackMessage,autoTrustOnReloadCwd,initialMessage,initialImages,initialTitlePrompt,initialMessages:parsed2.messages,verbose:parsed2.verbose,chrome:parsed2.grokNeo?"grok":void 0,tuiMode:parsed2.tuiMode,initialThemeSetting:parsed2.useTheme,programResumeToken});startupBenchmark&&(await interactiveMode.init(),time3("interactiveMode.init"),await new Promise(resolve111=>setTimeout(resolve111,150)),interactiveMode.stop(),stopThemeWatch
+
+error: Session worker requires a parent port
+      at /app/node_modules/@code-yeongyu/senpi/dist/bundle/chunks/session-worker.js:5522:19406
+(fail) WorkerGatewayServer with real @code-yeongyu/senpi daemon > (unnamed) [6880.22ms]
+
+ 0 pass
+ 1 fail
+Ran 1 test across 1 file. [8.05s]
+TEST_OUTPUT_END
+TEST_SHA_CONTAINER e5dcce7d29e690aabd19f4fac9be54e86b784928b7f34a6e68343a10fd0f8a19
+```
+
+## A/B result
+
+| | Control (`qa-wave1-debian-handshake`) | This run (`qa-wave1-worker-procps`) |
+| --- | --- | --- |
+| `ps` present | no (`sh: 1: ps: not found`) | yes (`/usr/bin/ps`, procps-ng 4.0.4) |
+| Frozen-lockfile install | exit 0, 113s, 216 packages | exit 0, 76s, 216 packages |
+| Test exit | 1 | 1 |
+| Failure point | `senpi host ensure failed (exit=1): startup phase supervisor_bootstrap done at 108 ms` | `error: Session worker requires a parent port` at `chunks/session-worker.js:5522:19406` |
+| Elapsed in test | 4-5s | 8s |
+
+**First actionable failure in this run (literal):**
+
+```text
+error: Session worker requires a parent port
+      at /app/node_modules/@code-yeongyu/senpi/dist/bundle/chunks/session-worker.js:5522:19406
+```
+
+What this shows: with GNU `ps` present and the exact probe working, the control's
+`senpi host ensure failed` / `supervisor_bootstrap` error is **gone**; the run advances to a different
+failure inside senpi's own session-worker chunk. What this does not prove: that `host ensure` exited 0.
+The scoped test was the only probe executed (as briefed), so the ensure exit code was not separately
+captured. The evidence for progress is the absence of the wrapped
+`senpi host ensure failed (exit=...)` message plus the new, deeper stack.
+
+This matches the preflight's separate Alpine observation of
+`Session worker requires a parent port` from `chunks/session-worker.js` ("chunk-scan ordering"), which is
+therefore not Alpine-specific: it reproduces on the repository-pinned Debian image once `ps` exists.
+
+## Scope after run (git status --porcelain)
+
+```text
+?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-desktop.png
+?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-mobile.png
+?? .omo/evidence/omo-orchestration-platform-v1/wave1-debian-handshake.txt
+?? .omo/evidence/omo-orchestration-platform-v1/wave1-preflight.txt
+?? controlplane/
+GIT_HEAD_AFTER 1f744b07b143e9218ed9418faa36c4e4f001e484
+```
+
+`controlplane/` appeared during the run window (mtime 00:01-00:03 local) and was **not** created by this
+experiment: the staged set is exactly `package.json bun.lock tsconfig.json src test` (15 files), and no
+write was made to the worktree. It is concurrent untracked work by another actor in the shared worktree.
+No product file was edited, staged, or committed by this run; HEAD unchanged.
+
+## Cleanup receipts (verified independently after the run)
+
+```text
+CLEANUP_AT 2026-12-05T16:02:13Z
+CLEANUP_CONTAINER_GONE true
+CLEANUP_SCRATCH_GONE true
+QA_SCRIPT_DONE elapsed=105s
+```
+
+Independent post-run verification:
+
+```text
+docker ps -a --filter name=^/qa-wave1-worker-procps$   -> (empty)
+docker ps -a                                           -> bay1932-postgres, bay1932-redis, bay1932-emqx only
+ls C:/tmp/qa-wave1-worker-procps                       -> No such file or directory
+docker image inspect oven/bun:1.4-debian               -> sha256:3dddea58e1f8... (unchanged)
+docker images (bun)                                    -> only 1.4-debian (2026-11-19) and 1-alpine (2026-10-22)
+```
+
+No image was added or removed; no unrelated container or image was touched. The harness scratch files
+`C:/tmp/qa-wave1-worker-procps.sh` and `C:/tmp/qa-wave1-worker-procps-run.log` are retained only as the
+raw receipt for this artifact; they are outside the worktree and outside the named scratch dir.
+
+## Verdict
+
+**A/B COMPLETED. Test still fails, but the failure moved.**
+
+- `procps` was installed inside one disposable container only; the pinned image digest, Dockerfile,
+  product code, test sources (sha256 `e5dcce7d...`), install command and UID are unchanged.
+- `ps -o ppid=,stat=,lstart= -p 1` now works, and the control's `supervisor_bootstrap` host-ensure failure
+  no longer appears.
+- The scoped test exits **1** with `Session worker requires a parent port`
+  (`chunks/session-worker.js:5522:19406`), 0 pass / 1 fail, 8.05s.
+- Container and scratch dir verified gone; HEAD unchanged; no credential, cluster, or external service use.
+
+Narrowest next unblock (not attempted here, outside this brief): resolve the
+`Session worker requires a parent port` chunk-loading path in senpi 2026.12.1-6, or pin a senpi build
+whose session-worker chunk loads correctly outside a parent worker port.

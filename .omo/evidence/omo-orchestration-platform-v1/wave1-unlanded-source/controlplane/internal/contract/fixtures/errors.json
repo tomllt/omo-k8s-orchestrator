@@ -1,0 +1,179 @@
+{
+  "codes": [
+    {
+      "code": "project_not_allowed",
+      "http": 403,
+      "sample": null
+    },
+    {
+      "code": "project_suspended",
+      "http": 403,
+      "sample": null
+    },
+    {
+      "code": "forbidden",
+      "http": 403,
+      "sample": null
+    },
+    {
+      "code": "idempotency_conflict",
+      "http": 409,
+      "sample": null
+    },
+    {
+      "code": "command_conflict",
+      "http": 409,
+      "sample": null
+    },
+    {
+      "code": "task_terminal",
+      "http": 409,
+      "sample": null
+    },
+    {
+      "code": "task_not_classified",
+      "http": 409,
+      "sample": null
+    },
+    {
+      "code": "project_limit_reached",
+      "http": 422,
+      "sample": null
+    },
+    {
+      "code": "exceeds_template_limit",
+      "http": 422,
+      "sample": null
+    },
+    {
+      "code": "invalid_security_override",
+      "http": 422,
+      "sample": null
+    },
+    {
+      "code": "missing_impact_list",
+      "http": 422,
+      "sample": null
+    },
+    {
+      "code": "artifact_expired",
+      "http": 410,
+      "sample": null
+    },
+    {
+      "code": "rate_limited",
+      "http": 429,
+      "sample": null
+    },
+    {
+      "code": "missing_idempotency_key",
+      "http": 400,
+      "sample": {
+        "error": {
+          "code": "missing_idempotency_key",
+          "message": "Idempotency key required",
+          "details": {},
+          "requestId": "r1"
+        }
+      }
+    },
+    {
+      "code": "unauthenticated",
+      "http": 401,
+      "sample": {
+        "error": {
+          "code": "unauthenticated",
+          "message": "Authentication required",
+          "details": {},
+          "requestId": "r2"
+        }
+      }
+    },
+    {
+      "code": "invalid_initial_owner",
+      "http": 422,
+      "sample": {
+        "error": {
+          "code": "invalid_initial_owner",
+          "message": "Invalid initial owner",
+          "details": {},
+          "requestId": "r3"
+        }
+      }
+    },
+    {
+      "code": "invalid_base_commit",
+      "http": 422,
+      "sample": {
+        "error": {
+          "code": "invalid_base_commit",
+          "message": "Invalid base commit",
+          "details": {},
+          "requestId": "r4"
+        }
+      }
+    },
+    {
+      "code": "version_conflict",
+      "http": 409,
+      "sample": {
+        "error": {
+          "code": "version_conflict",
+          "message": "Version changed",
+          "details": {
+            "currentVersion": 3
+          },
+          "requestId": "r5"
+        }
+      }
+    },
+    {
+      "code": "state_conflict",
+      "http": 409,
+      "sample": {
+        "error": {
+          "code": "state_conflict",
+          "message": "Action conflicts with current state",
+          "details": {},
+          "requestId": "r6"
+        }
+      }
+    },
+    {
+      "code": "invalid_request",
+      "http": 422,
+      "sample": {
+        "error": {
+          "code": "invalid_request",
+          "message": "Invalid request",
+          "details": {},
+          "requestId": "r7"
+        }
+      }
+    },
+    {
+      "code": "not_found",
+      "http": 404,
+      "sample": {
+        "error": {
+          "code": "not_found",
+          "message": "Resource not found",
+          "details": {},
+          "requestId": "r8"
+        }
+      }
+    },
+    {
+      "code": "method_not_allowed",
+      "http": 405,
+      "sample": {
+        "error": {
+          "code": "method_not_allowed",
+          "message": "Method not allowed",
+          "details": {},
+          "requestId": "r9"
+        }
+      }
+    }
+  ]
+}

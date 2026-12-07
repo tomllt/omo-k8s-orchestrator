@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "item": "持久状态机",
+      "pass": true
+    },
+    {
+      "item": "平台单调游标 + 同事务加锁",
+      "pass": true
+    },
+    {
+      "item": "尝试绑定 Pod UID + fencing",
+      "pass": true
+    },
+    {
+      "item": "三层时钟",
+      "pass": true
+    },
+    {
+      "item": "项目级隔离（凭证/事件/产物）",
+      "pass": true
+    },
+    {
+      "item": "首版收窄（两个项目、一个模板）",
+      "pass": true
+    },
+    {
+      "item": "C13 成功三要素",
+      "pass": true
+    },
+    {
+      "item": "C15 归一化阶段脱敏",
+      "pass": true
+    },
+    {
+      "item": "C1 宿主认证默认宽松已处理",
+      "pass": true
+    },
+    {
+      "item": "C12 partial 未被当作依据",
+      "pass": true
+    },
+    {
+      "item": "C8 Kueue 不作为首版权威",
+      "pass": true
+    },
+    {
+      "item": "C14 排队不计运行预算",
+      "pass": true
+    }
+  ]
+}

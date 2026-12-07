@@ -1,0 +1,343 @@
+# Task 1 - frozen platform contract and Go/TS generation
+
+Worktree: `C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1`
+Branch: `ulw/platform-v1-wave1` at `1f744b0` (unchanged; nothing committed, nothing merged).
+Date: 2026-12-05 (local). Frozen baseline: `v1.0-M0.1`, M0 signoff `2bee2685c9c8332bc7bbfdfb1d1a00e0f64e4a10636851b2983ba77f2c371eed`.
+
+## 1. Inputs read before editing
+
+| Source | What was taken from it |
+| --- | --- |
+| `.omo/plans/omo-orchestration-platform-v1.md` todo 1 | Scope, Must-NOT, acceptance criteria, transition-payload requirement |
+| PRD 9.1 / 9.2 / 9.3 | 13 task states, 11 attempt states, 6 command receipt states (M0 signs off "six", PRD "five" is a counting typo) |
+| PRD 11.1 | Error body `{error:{code,message,details,requestId}}` |
+| PRD 11.6 | 13 base error codes and their HTTP statuses |
+| PRD 12.1 | Envelope field classes: required `v,taskId,attemptId,cursor,type,at,payload`; optional `step,turnId,toolCallId`; nullable `attemptId` |
+| PRD 12.2 / 12.3 | 41 event names; heartbeat is an SSE comment, not an event; events are immutable |
+| `.omo/plans/m0-signoff.md` sections 3-6 | Terminal set, six command states, 9 supplemental error codes with verbatim response samples, transition sample pair, retention rule for marked `progress_note` |
+| `.omo/plans/check-m0.mjs` | Independent M0 expectations already in the repo (41 events, 13+9 codes, ordered transition samples) |
+| `src/shared/types.ts:3-64`, `src/shared/sse.ts:1-8` | Existing pre-platform shapes (`StreamEvent`, `seq`, `heartbeat`) that v1.0 replaces; not reused |
+| `.omo/evidence/omo-orchestration-platform-v1/wave1-preflight.txt` | Toolchain facts and the known-blocked Worker handshake |
+
+## 2. Baseline recorded before the first edit
+
+```text
+$ cd <worktree> && go build ./...
+pattern ./...: directory prefix . does not contain main module or its selected dependencies
+EXIT=1                       # no Go module existed at 1f744b0 (pre-existing, expected)
+
+$ cd <worktree> && bun test test/
+error: Unable to locate @code-yeongyu/senpi dist/bundle/cli.js ...
+ 2 fail
+Ran 2 tests across 2 files. [36.00ms]
+EXIT=1                       # pre-existing: worktree has no node_modules (documented in wave1-preflight.txt)
+```
+
+`go version go1.27.1 windows/amd64`, `bun 1.4.2`. The Worker preflight handshake is separately blocked
+(win32 named-pipe transport / Alpine BusyBox `ps`); task 1 touches no Worker, auth, or cluster runtime, so
+that block is irrelevant here and was not worked around.
+
+Pre-existing untracked paths in `.omo/evidence/omo-orchestration-platform-v1/` (created by the preflight
+run and by a concurrent sibling task): `wave1-browser-desktop.png`, `wave1-browser-mobile.png`,
+`wave1-debian-handshake.txt`, `wave1-preflight.txt`, `wave1-worker-procps.txt`. All five were left untouched;
+hashes before and after this task are identical for the four that existed when I started, and
+`wave1-worker-procps.txt` appeared at 00:13:46 from that sibling task and was likewise not modified:
+
+```text
+d50a59d43e0a65613e613536f3d2fd33759db05731021ef4314114c8527cf9db  wave1-browser-desktop.png
+9afc1a445bd843969475f6eaa5a45f5e4d3338a7dd773ab596576a5896b6b4d6  wave1-browser-mobile.png
+2b81dae6528859cea0014b12238de6e6e065e49895b9427c4a88347acfd3279e  wave1-debian-handshake.txt
+2a8651af89d765daf51b42b955605bc47c0b8c1245331e4ee7af1cc8a44b826e  wave1-preflight.txt
+a85165a4f99784c9a1eb6da767a56778ef3bd477525219e158cac3c98544fabf  wave1-worker-procps.txt
+```
+
+`git diff --stat` for tracked files is empty: the task added only new files.
+
+## 3. What was delivered
+
+| File | Role |
+| --- | --- |
+| `controlplane/go.mod` | Module `github.com/tomllt/omo-k8s-orchestrator/controlplane`, `go 1.23`, zero dependencies |
+| `controlplane/internal/contract/contract.go` | Frozen vocabulary: `TaskStatus` (13), `AttemptStatus` (11), `CommandStatus` (6), `EventType` (41), `TransitionEventTypes` (11), terminal set (7), envelope struct + required/optional/nullable map, `TransitionPayload` and marker helpers, 22 `ErrorCode`s with HTTP status and M0 samples |
+| `controlplane/internal/contract/generate.go` | Deterministic renderers for the three JSON fixtures and `console/src/lib/contract.ts`; `WriteGenerated`, `CheckGenerated` |
+| `controlplane/internal/contract/cmd/contractgen/main.go` | Real CLI (`-root`, `-check`) |
+| `controlplane/internal/contract/fixtures/events.json` | Emitted event vocabulary, transition-capable subset, the two M0 transition samples, and a plain-summary counter-sample |
+| `controlplane/internal/contract/fixtures/envelope.json` | Emitted required / optional / nullable field classes plus per-field type table |
+| `controlplane/internal/contract/fixtures/errors.json` | Emitted 13 base + 9 supplemental codes with HTTP status and frozen samples |
+| `console/src/lib/contract.ts` | Generated TS: status unions, event union, error-code union + `API_ERROR_HTTP`, `ApiError`, `TaskEvent`, `transitionOf` / `isTransitionEvent` / `isPlainProgressNote` / `validateTransitionMarker` |
+| `controlplane/internal/contract/contract_test.go` | Gate test plus stale-artifact, CRLF-checkout and byte-stability tests |
+
+Design decisions that the documents did not spell out, made explicitly:
+
+- **Malformed marker is neither class.** A `progress_note` with a present-but-invalid
+  `payload.transition` is not a transition and not a plain summary; `ValidateTransitionMarker` rejects it,
+  so retention (task 46) cannot prune it as an ordinary summary. A `progress_note` with no marker key at
+  all is a plain summary.
+- **`transitionEvents` is a whitelist of event types allowed to carry a marker**, derived from M0 section 5:
+  `task_queued`, `task_classification_required`, `progress_note`, `task_started`, and each terminal
+  lifecycle event. `attempt_bound` and other attempt/step/tool/command events are excluded, so
+  `attempt_bound` can never be mistaken for a task transition.
+- **Staleness comparison normalizes CRLF.** This checkout is CRLF (`core.autocrlf=true`) while committed
+  blobs are LF (documented in `wave1-preflight.txt`); treating line endings as contract drift would make the
+  gate fail on a clean checkout. Content drift still fails.
+- **Generated JSON disables HTML escaping** so `Record<string, unknown>` stays readable instead of
+  `Record\u003cstring, unknown\u003e`.
+
+## 4. Automated gates (exact commands, true exit codes)
+
+```text
+$ cd <worktree>/controlplane && go build ./...
+EXIT=0
+$ cd <worktree>/controlplane && go vet ./...
+EXIT=0
+$ cd <worktree>/controlplane && gofmt -l .
+(no output)
+EXIT=0
+
+$ cd <worktree>/controlplane && go test ./internal/contract/ -run TestContractFrozen -count=1
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract	0.117s
+TRUE_EXIT=0
+
+$ cd <worktree>/controlplane && go test ./internal/contract/ -count=1
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract	0.304s
+TRUE_EXIT=0
+
+$ cd <worktree>/controlplane && go test ./... -count=1
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract	0.305s
+?   	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract/cmd/contractgen	[no test files]
+ALL_EXIT=0
+```
+
+Verbose subtests of `TestContractFrozen` (all PASS):
+
+```text
+task_statuses_match_PRD_9.1
+attempt_statuses_match_PRD_9.2
+command_receipt_states_match_PRD_9.3_and_M0_six-state_signoff
+event_vocabulary_matches_PRD_12.2_and_M0_section_5
+envelope_required_optional_nullable_maps_match_PRD_12.1
+error_codes_match_PRD_11.6_plus_M0_supplements
+M0_transition_samples_and_plain_progress_notes_are_distinguished
+generated_fixtures_and_TypeScript_match_the_frozen_contract
+```
+
+The gate re-parses the PRD and signoff (state-graph fences, 12.2 table, 12.1 TS block, 11.6 table, M0
+code table with verbatim bodies) and compares against the Go constants, the Go struct tags, and both
+generated artifacts. It does not trust `contract.go` about itself.
+
+## 5. Manual QA - real generation CLI
+
+Literal invocation, run from `controlplane/` with root auto-discovery:
+
+```text
+$ cd <worktree>/controlplane && go run ./internal/contract/cmd/contractgen
+root C:\Users\Administrator\workspaces\github-tomllt\omo-k8s-orchestrator-wt\platform-v1-wave1
+WROTE console/src/lib/contract.ts
+WROTE controlplane/internal/contract/fixtures/envelope.json
+WROTE controlplane/internal/contract/fixtures/errors.json
+WROTE controlplane/internal/contract/fixtures/events.json
+TRUE_EXIT=0
+```
+
+Inspection against the PRD (emitted artifacts, not the Go source), verified by an independent Python
+script that re-parses the PRD/signoff with different logic than the Go test:
+
+```text
+EVENTS_OK 41 names identical; 11 transition-capable
+ENVELOPE_OK required=['v','taskId','attemptId','cursor','type','at','payload'] optional=['step','turnId','toolCallId'] nullable=['attemptId']
+ERRORS_OK 13 base + 9 supplemental = 22
+SAMPLES_OK 401 unauthenticated and 422 invalid_initial_owner match M0 verbatim
+TRANSITION_OK marked progress_note is a transition; plainProgressNoteSample has no marker
+INDEPENDENT_QA_PASS
+PY_EXIT=0
+```
+
+Artifact hashes (stable across three independent generator runs):
+
+```text
+1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5  console/src/lib/contract.ts
+8af33f953d97aac8637be9ec8a9a6f38a749325a0d8b4e167eb3bf7fd017baee  fixtures/envelope.json
+13d7d77e140eb7e15643da7e2f0c05bb83ddc5ce768d963057c869db2c87a0a5  fixtures/errors.json
+8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f  fixtures/events.json
+```
+
+Emitted envelope classes: `required=[v taskId attemptId cursor type at payload]`,
+`optional=[step turnId toolCallId]`, `nullable=[attemptId]` - equal to PRD 12.1.
+Emitted errors: 13 base codes with PRD statuses and **no invented sample bodies**, plus 9 supplemental
+codes each with the exact M0 sample; `unauthenticated`=401 and `invalid_initial_owner`=422 included.
+Emitted `events.json` carries the M0 pair (`progress_note` queued->starting taskVersion 2, then
+`task_started` starting->running taskVersion 3, same task/attempt, increasing cursors) and a
+`plainProgressNoteSample` with no `transition` key to show the two cases are distinguishable.
+
+Generated TS was also exercised at runtime with Bun (helpers, not just text):
+
+```text
+$ bun build console/src/lib/contract.ts --target=bun --outfile <scratch>/contract-check.js
+Bundled 1 module in 9ms  contract-check.js  4.99 KB  (entry point)
+TS_BUILD_EXIT=0
+
+$ cd <scratch> && bun run ./ts-check.ts
+{"events":41,"markedTransition":{"from":"queued","to":"starting","taskVersion":2},"markedIsTransition":true,
+ "markedIsPlain":false,"startedTransition":{"from":"starting","to":"running","taskVersion":3},
+ "plainIsTransition":false,"plainIsPlain":true,"malformedIsTransition":false,"malformedIsPlain":false,
+ "malformedValidates":false,"unauthenticatedHttp":401,"invalidInitialOwnerHttp":422}
+TS_CONTRACT_RUNTIME PASS
+TS_RUNTIME_EXIT=0
+```
+
+Not verified: a full `tsc` typecheck. No TypeScript compiler is installed in this worktree or the parent
+checkout, and `console/` has no `package.json` yet (task 32 creates it). Bun parses and runs the file but
+does not typecheck; the Go test asserts the generated TS structure (field classes, all 41 event literals,
+all 22 code/status pairs) in lieu of that.
+
+## 6. Manual QA - negative gate on an isolated scratch copy
+
+Scratch path declared before use: `C:/tmp/qa-task1-st01a246e5/` (did not exist; verified absent first).
+A copy of `controlplane/`, the PRD, the signoff and the generated TS was placed there; the active worktree
+was never mutated for this check.
+
+Exactly one event name removed from the frozen list in the copy (`EventStepFinished` dropped from
+`EventTypes`; the named constant and the enum comment were left in place, so the diff is one list entry):
+
+```text
+$ cd C:/tmp/qa-task1-st01a246e5/repo/controlplane && go test ./internal/contract/ -run TestContractFrozen -count=1
+--- FAIL: TestContractFrozen (0.00s)
+    --- FAIL: TestContractFrozen/event_vocabulary_matches_PRD_12.2_and_M0_section_5 (0.00s)
+        contract_test.go:224: Go event vocabulary mismatch
+             got: [... source_gap step_failed step_started ...]
+            want: [... source_gap step_failed step_finished step_started ...]
+    --- FAIL: TestContractFrozen/generated_fixtures_and_TypeScript_match_the_frozen_contract (0.00s)
+        contract_test.go:494: generated artifacts are stale:
+            console/src/lib/contract.ts: stale generated output (rerun contractgen)
+            controlplane/internal/contract/fixtures/events.json: stale generated output (rerun contractgen)
+FAIL
+FAIL	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract	1.410s
+TRUE_EXIT=1
+```
+
+First failure captured: `contract_test.go:224: Go event vocabulary mismatch`, missing `step_finished`.
+The positive evidence in the worktree is unaffected - the same gate still exits 0 there.
+
+## 7. Adversarial classes
+
+| Class | Result |
+| --- | --- |
+| Stale generation | **Exercised.** In scratch: restored the copy's `contract.go`, regenerated, then hand-deleted `"step_finished",` from the committed `fixtures/events.json`; `contractgen -check` -> `STALE controlplane/internal/contract/fixtures/events.json: stale generated output (rerun contractgen)`, `CHECK_TRUE_EXIT=1`. In the worktree the same check reports `CURRENT` for all four files, exit 0. Also covered by `TestGeneratedCheckDetectsStaleArtifacts` (fresh copy passes, one deleted event name fails). |
+| Unexpected dirty paths | **Exercised, not touched.** `git status --porcelain` before and after shows the same five untracked preflight/sibling evidence files with unchanged SHA-256 (section 2) plus the two new directories `controlplane/` and `console/` created by this task. No tracked file changed (`git diff --stat` empty). |
+| Misleading success output | **Exercised.** `go run ... -check 2>&1 \| tail -2` prints the STALE line and `exit status 1` but the pipeline reports `PIPE_STATUS=0` (tail's status); the same command redirected reports `DIRECT_TRUE_EXIT=1`, and `PIPESTATUS[0]=1`. Every result in this file was captured through a redirect or `PIPESTATUS`, never a bare pipeline tail. |
+| Flaky tests / determinism | **Exercised.** `go test ./internal/contract/ -count=20` -> `ok ... 4.090s`, exit 0; `-shuffle=on -count=5` -> `ok ... 1.204s`, exit 0; three consecutive generator runs produced identical SHA-256 for all four artifacts; `TestGeneratedWriteIsByteStable` compares two clean temp-dir generations byte-for-byte. No sleeps, no timing assertions, no network in any test. |
+| Stale state | **N/A** for this task: no service, database, cache, or long-lived process is started; the generator is stateless and writes whole files. The one state-like input (committed artifacts) is the stale-generation class above. |
+| Hung command | **N/A**: no command in this task waits on a network peer, daemon, or cluster; every gate is a local Go/Bun invocation with no external dependency. |
+| Auth / permission surface | **N/A by scope**: task 1 freezes code names only; task 43 implements JWT verification. The 401/422 samples are frozen data, not an enforced endpoint. |
+| Concurrent-write / fencing | **N/A**: nothing writes shared rows or files concurrently; generation is single-writer, and a concurrent sibling task only added its own evidence file (left alone). |
+| Cluster / Docker / browser | **N/A**: task 1 has no runtime surface. The preflight already records the Worker handshake as blocked; no cluster, container, or browser work was attempted. |
+
+## 8. Cleanup receipt
+
+- Declared scratch path: `C:/tmp/qa-task1-st01a246e5/` (created only for the negative and stale checks and
+  the Bun TS run). Removed with `rm -rf`; verified absent afterwards.
+- No container, daemon, server, or background process was started. No global config, line endings, or
+  tracked file were changed. No commit, merge, push, or tag.
+
+## 9. Risks and follow-ups (not fixed here, out of scope)
+
+1. `console/` still has no `package.json`, so the generated TS cannot be typechecked until task 32 lands the
+   console scaffold. The Go gate asserts the TS structure in the meantime.
+2. `controlplane/go.mod` declares `go 1.23` while the installed toolchain is 1.27.1; no dependency needs
+   more, and task 2 can bump it when it adds pgx.
+3. The marker helpers define the semantics task 5/6 (event append) and task 46 (retention) must call. Those
+   packages do not exist yet, so the wiring is unverified by integration - only by unit tests here.
+4. `src/shared/types.ts` still declares the old `heartbeat` event type and `seq`-based `StreamEvent`
+   (PRD 12.2 says v1.0 must delete it). That file belongs to the legacy Bun control plane which stays until
+   M4 (task 39); changing it is not part of task 1.
+
+## 10. Checkpoint repair - two demonstrated gate gaps (post-review)
+
+Source: `.omo/evidence/task-1-gate-review.md` (recommendation REJECT, two false greens). Scope: test-only
+repair inside task 1; no product contract change, no commit. Only `contract_test.go` was edited in the
+worktree. `contract.go`, `generate.go`, `contract.ts` and all three fixtures are byte-identical to the
+pre-repair baseline copies (`diff` clean; hashes below), so the frozen behavior did not move.
+
+### 10.1 Gaps and the fix
+
+| Gap | Before | Fix |
+| --- | --- | --- |
+| T1-ERROR-EXACT | Test only asserted approved `"code": status` substrings were present; an extra TS union member + map entry passed | New `signedErrorStatuses` oracle parses PRD 11.6 + M0 supplements; `tsUnionMembers` parses the whole `ApiErrorCode` union; `tsErrorHTTPMap` parses the whole `API_ERROR_HTTP` literal. Exact set equality both directions plus per-code status equality and an explicit unsigned-entry rejection. `errors.json` is likewise compared to the signed union (not to `ErrorDefinitions`). |
+| T1-ENVELOPE-REQUIRED-NULLABLE | Test stripped tag options and classified fields from the metadata it was verifying; `omitempty` on `attemptId` passed while the wire dropped the key | The envelope subtest now marshals a real initial `task_queued` event with `nil` AttemptID via `wireObject` and requires every PRD-required key present with `attemptId` exactly `null`, unset optionals absent, and populated optionals preserved as strings. Metadata checks remain as a secondary guard, and required fields may never be `omitempty`. |
+
+### 10.2 Reproduced on the pre-fix baseline (false green confirmed)
+
+Scratch copies of the pre-repair tree, same mutations as the review:
+
+```text
+B1 (extra TS union + map entry "unsanctioned_gate_probe", then regenerate):
+  grep -c unsanctioned_gate_probe contract.ts -> 2
+  go test ... -run TestContractFrozen -count=1 -> PREFIX_B1_TEST_EXIT=0   (false green)
+
+B2 (attemptId tag -> json:"attemptId,omitempty"):
+  go test ... -run TestContractFrozen -count=1 -> PREFIX_B2_TEST_EXIT=0   (false green)
+  go run ./gatewire (initial queued event, nil AttemptID):
+    baseline: {"v":1,"taskId":"t1","attemptId":null,...}
+    mutant:   {"v":1,"taskId":"t1","cursor":1,...}          (key dropped)
+```
+
+### 10.3 Same mutations against the repaired gate (true nonzero exits)
+
+Fresh copies of the repaired tree; every run is a direct `go test` with a redirect (no pipeline), and the
+reported exit is the process exit:
+
+| Variant | Mutation | TRUE_EXIT | First failure |
+| --- | --- | --- | --- |
+| B1 | extra TS union member + HTTP map entry, regenerate | 1 | `contract_test.go:757 contract.ts ApiErrorCode vs signed union mismatch` (got includes `unsanctioned_gate_probe`) |
+| B2 | `attemptId` tag gains `omitempty` | 1 | `contract_test.go:377 wire envelope omits required field "attemptId"; got keys [at cursor payload taskId type v]` |
+| B3 | encoder omits the key with no tag change (probe marshaller) | 1 | same wire assertion at `contract_test.go:377` - proves the check is on the wire, not the tag |
+| B4 | one event removed from `EventTypes` (`EventStepFinished`) | 1 | `contract_test.go:343 Go event vocabulary mismatch` |
+| B5 | extra entry in `API_ERROR_HTTP` only | 1 | `contract_test.go:760 contract.ts API_ERROR_HTTP has 23 entries, signed set has 22` |
+| B6 | `forbidden` omitted from both TS union and map, regenerate | 1 | `contract_test.go:757 contract.ts ApiErrorCode vs signed union mismatch` |
+
+Log hashes (scratch, before cleanup):
+
+```text
+5fa7a1e09fdc39392fae5c67eb580d66df44940e9a91ab3162e1c010ff67290d  v-b1.out
+673a96bae96149579f6830171c2bdbc976647d3003bf53c3dfdf340c172b5cb2  v-b2.out
+4ecb506c012008b1e63d6e1669f53ea9e3bec0eb9b223dfcccedef721a0378fe  v-b3.out
+8937c78034cbb8664863de0653c38c950f34f8b01549d75fe36c7d044404f518  v-b4.out
+116314e79cba860729a8d454e938a5675d9223b385ce477c3df527a75aa4c5a4  v-b5.out
+3a5608092445edde98b3c843995203c351ab21e13304c21c58ff8dcb41d9aa43  v-b6.out
+```
+
+The pre-repair baseline copy still passes its own gate (`BASELINE_SANITY=0`), which is expected: it has the
+old test and the old contract, and is the control for the two false greens above.
+
+### 10.4 Positive checks re-run from the actual worktree after the repair
+
+```text
+go build ./...                                              BUILD=0
+go vet ./...                                                VET=0
+gofmt -l .                                                  (no output) FMT=0
+go test ./internal/contract/ -run TestContractFrozen -count=1   ok, GATE=0
+go test ./internal/contract/ -count=1                        ok, PKG=0
+go test ./... -count=1                                       ok, ALL=0
+go run ./internal/contract/cmd/contractgen -check            4x CURRENT, CHECK=0
+go test ./internal/contract/ -shuffle=on -count=5            ok, SHUFFLE=0
+tsc --ignoreConfig --strict --noUncheckedIndexedAccess \
+    --exactOptionalPropertyTypes --noEmit --target es2022 \
+    console/src/lib/contract.ts                              TSC=0
+```
+
+Artifact hashes unchanged from section 5: TS `1e213cd0...`, envelope `8af33f95...`, errors `13d7d77e...`,
+events `8339b4a3...`. HEAD still `1f744b0`; `git diff --stat` empty; no commit.
+
+### 10.5 Cleanup
+
+- Declared scratch for this checkpoint: `C:/tmp/qa-task1-fix-st01a246e5/` (absent before use). Removed with
+  `rm -rf` and verified absent; contents were only copies of this worktree plus mutation scripts and logs.
+- No container, daemon, server, or background process started. No product file, fixture, or generated
+  artifact changed by this checkpoint.
+
+### 10.6 Not run in this checkpoint
+
+- The Bun runtime TS probe from section 5 was not repeated; `tsc` strict typecheck passed instead on the
+  unchanged generated file.
+- No `console` project build: `console/package.json` does not exist yet (task 32).
+- Integration wiring of the marker helpers (tasks 5/6/46) remains unverifiable here, unchanged from section 9.

@@ -1,0 +1,293 @@
+# Wave 1 Debian handshake QA - omo-orchestration-platform-v1
+
+- Run start (UTC): 2026-12-05T15:42:48Z
+- Worktree: C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1
+- HEAD: 1f744b07b143e9218ed9418faa36c4e4f001e484 (ulw/platform-v1-wave1)
+- Image: oven/bun:1.4-debian (repository-pinned Worker runtime)
+- Container: qa-wave1-debian-handshake (disposable; removed in cleanup)
+- Host temp dir: C:/tmp/qa-wave1-debian-handshake (created by harness; removed in cleanup)
+- Test: test/worker-real-senpi.test.ts, unchanged
+- Test sha256: e5dcce7d29e690aabd19f4fac9be54e86b784928b7f34a6e68343a10fd0f8a19
+- Network use: image pull + frozen-lockfile install for this isolated QA run only.
+- No credentials read, no cluster or external service mutation, no product edits, no commit.
+
+## Preconditions
+DOCKER_VERSION exit=0 value=29.9.2|29.9.2
+PRE_EXISTING_CONTAINER <none>
+PRE_IMAGE_ID 3dddea58e1f8
+PRE_EXISTING_TMPDIR false (verified absent before the harness created this script)
+
+## Scope before run (git status --porcelain)
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-desktop.png
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-mobile.png
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-debian-handshake.txt
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-preflight.txt
+
+## Image pull (network allowed for this isolated QA run only)
+PULL exit=0 budget=200s elapsed=2s
+  1.4-debian: Pulling from oven/bun
+  Digest: sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
+  Status: Image is up to date for oven/bun:1.4-debian
+  docker.io/oven/bun:1.4-debian
+IMAGE_ID sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
+
+## Disposable container
+CONTAINER_RUN exit=0 id=
+PREP exit=0 
+CONTAINER_OS Debian GNU/Linux 13 (trixie)
+CONTAINER_BUN 1.4.5
+CONTAINER_PS sh: 1: ps: not found
+
+## Stage worktree sources (docker exec tar; no host bind mount)
+STAGE exit=0
+  total 80
+  -rw-r--r-- 1 197108 197121 63632 Dec  5 15:05 bun.lock
+  -rw-r--r-- 1 197108 197121   339 Dec  5 15:05 package.json
+  drwxr-xr-x 5 197108 197121  4096 Dec  5 15:05 src
+  drwxr-xr-x 2 197108 197121  4096 Dec  5 15:05 test
+  -rw-r--r-- 1 197108 197121   265 Dec  5 15:05 tsconfig.json
+  FILES=12
+
+## Frozen-lockfile install (network allowed for this isolated QA run only)
+INSTALL exit=0 budget=240s elapsed=113s
+  bun install v1.4.5 (a7733435c)
+  
+  + @code-yeongyu/senpi@2026.12.1-6
+  
+  216 packages installed [112.58s]
+SENPI_CLI exit=0 -rwxr-xr-x 2 bun bun 26704 Dec  5 15:43 node_modules/@code-yeongyu/senpi/dist/bundle/cli.js
+SENPI_VERSION 2026.12.1-6
+
+## Unchanged test run
+Command: docker exec -u 1000 qa-wave1-debian-handshake sh -c 'cd /app && bun test --timeout 180000 ./test/worker-real-senpi.test.ts'
+EXEC_WRAPPER exit=0 budget=240s elapsed=5s (124 = timeout)
+  TEST_EXIT=1
+TEST_OUTPUT_BEGIN
+cat: 'C:/Users/ADMINI~1/AppData/Local/Temp/test-out.txt': No such file or directory
+TEST_OUTPUT_END
+TRUE_TEST_EXIT=1
+ASSERTION_PASS_LINES 0
+ASSERTION_FAIL_LINES 0
+
+## Scope after run (git status --porcelain)
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-desktop.png
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-mobile.png
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-debian-handshake.txt
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-preflight.txt
+
+## Verdict
+BLOCKED: unchanged test did not pass (true test exit=1).
+See literal output above; no unrelated probes were run.
+
+## Cleanup receipts
+CLEANUP_AT 2026-12-05T15:44:58Z
+  docker rm -f: qa-wave1-debian-handshake
+CLEANUP_CONTAINER_GONE true
+IMAGES_ADDED 
+IMAGES_REMOVED 
+CLEANUP_TMPDIR_GONE true
+QA_SCRIPT_DONE exit=1 elapsed=134s
+
+==================================================================
+# Receipt-repair continuation of the same QA run
+# The prior harness section above is retained unchanged.
+# This section re-executes only the same unchanged scoped test to
+# capture the literal output its receipt step failed to copy out.
+==================================================================
+
+# Wave 1 Debian handshake QA - omo-orchestration-platform-v1 (capture)
+
+- Run start (UTC): 2026-12-05T15:49:30Z (receipt-repair run; same unchanged test, same image/container)
+- Worktree: C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1
+- HEAD: 1f744b07b143e9218ed9418faa36c4e4f001e484 (ulw/platform-v1-wave1)
+- Image: oven/bun:1.4-debian (repository-pinned Worker runtime per Dockerfile.worker)
+- Container: qa-wave1-debian-handshake (disposable; removed in cleanup)
+- Host scratch dir: C:/tmp/qa-wave1-debian-handshake (created by harness; removed in cleanup)
+- Test: test/worker-real-senpi.test.ts, unchanged
+- Test sha256: e5dcce7d29e690aabd19f4fac9be54e86b784928b7f34a6e68343a10fd0f8a19
+- Network use: image pull + frozen-lockfile install, isolated QA run only.
+- No credentials read, no cluster or external service mutation, no product edits, no commit.
+
+## Prior harness run (bash_18, same test/image/container) - corroborating receipt
+- TRUE_TEST_EXIT=1 (test run elapsed 5s, wrapper exit 0).
+- Container and scratch dir cleanup verified: CLEANUP_CONTAINER_GONE true, CLEANUP_TMPDIR_GONE true.
+- Receipt defect: the prior harness read the in-container /tmp/test-out.txt with a bare path
+  argument; MSYS translated it to a host Windows temp path, so its literal test output was
+  not captured. This run exists only to capture that literal output; it is not a second
+  harness attempt and changes no scope.
+
+## Preconditions
+DOCKER_VERSION exit=0 value=29.9.2|29.9.2
+PRE_EXISTING_CONTAINER <none>
+PRE_IMAGE_ID 3dddea58e1f8
+PRE_EXISTING_TMPDIR false (verified absent before this harness wrote its script)
+
+## Scope before run (git status --porcelain)
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-desktop.png
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-mobile.png
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-debian-handshake.txt
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-preflight.txt
+
+## Image (already pulled by the prior run; digest recorded)
+PULL exit=0 budget=90s elapsed=2s
+  1.4-debian: Pulling from oven/bun
+  Digest: sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
+  Status: Image is up to date for oven/bun:1.4-debian
+  docker.io/oven/bun:1.4-debian
+IMAGE_ID sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
+
+## Disposable container
+CONTAINER_RUN exit=0 id=
+PREP exit=0
+CONTAINER_OS Debian GNU/Linux 13 (trixie)
+CONTAINER_BUN 1.4.5
+
+## Stage worktree sources (docker exec tar; no host bind mount)
+STAGE exit=0 files=12
+
+## Frozen-lockfile install
+INSTALL exit=0 budget=220s elapsed=113s
+  bun install v1.4.5 (a7733435c)
+  
+  + @code-yeongyu/senpi@2026.12.1-6
+  
+  216 packages installed [112.91s]
+SENPI_VERSION 2026.12.1-6
+
+## Unchanged test run (literal command and output)
+Command: docker exec -u 1000 qa-wave1-debian-handshake sh -c 'cd /app && bun test --timeout 180000 ./test/worker-real-senpi.test.ts'
+EXEC_WRAPPER exit=0 budget=200s elapsed=4s (124 = timeout)
+  TEST_EXIT=1
+TEST_OUTPUT_READ exit=0 bytes=711
+TEST_OUTPUT_BEGIN
+bun test v1.4.5 (a7733435c)
+
+test/worker-real-senpi.test.ts:
+228 |       env: this.env,
+229 |       encoding: "utf8",
+230 |       timeout: 20_000,
+231 |     })
+232 |     if (res.status !== 0) {
+233 |       throw new Error(`senpi host ensure failed (exit=${res.status}): ${res.stderr || res.stdout}`)
+                      ^
+error: senpi host ensure failed (exit=1): senpi host ensure: startup phase supervisor_bootstrap done at 108 ms
+
+      at ensureAndConnect (/app/src/worker/senpi-rpc-client.ts:233:17)
+      at <anonymous> (/app/test/worker-real-senpi.test.ts:29:18)
+(fail) WorkerGatewayServer with real @code-yeongyu/senpi daemon > (unnamed) [2249.89ms]
+
+ 0 pass
+ 1 fail
+Ran 1 test across 1 file. [3.32s]
+
+TEST_OUTPUT_END
+TRUE_TEST_EXIT=1
+ASSERTION_PASS_LINES 0
+0
+ASSERTION_FAIL_LINES 1
+
+## Scope after run (git status --porcelain)
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-desktop.png
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-browser-mobile.png
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-debian-handshake.txt
+  ?? .omo/evidence/omo-orchestration-platform-v1/wave1-preflight.txt
+
+## Verdict
+BLOCKED: unchanged test did not pass (true test exit=1).
+Literal command, exit and first failure are above; no unrelated probes were run.
+
+## Cleanup receipts
+CLEANUP_AT 2026-12-05T15:51:41Z
+  docker rm -f: qa-wave1-debian-handshake
+CLEANUP_CONTAINER_GONE true
+IMAGES_ADDED []
+IMAGES_REMOVED []
+CLEANUP_TMPDIR_GONE true
+TMP_REALPATH_CHECK absent
+QA_SCRIPT_DONE exit=1 elapsed=135s
+
+==================================================================
+# FINAL VERDICT AND BLOCKER
+==================================================================
+
+VERDICT: BLOCKED
+
+## Exact blocker
+
+- Image: `oven/bun:1.4-debian`, digest sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
+  (Debian GNU/Linux 13 trixie, Bun 1.4.5). This is the base image the repository's
+  Dockerfile.worker pins for the Worker runtime.
+- The image ships no `ps` binary. Observed inside the named container during the run:
+  `CONTAINER_PS sh: 1: ps: not found` (`docker exec qa-wave1-debian-handshake sh -c 'ps -o pid=,stat= -p 1'`).
+- senpi 2026.12.1-6 `host ensure` performs a process-liveness probe through `ps`
+  (preflight documented the probe as `ps -o ppid=,stat=,lstart= -p <pid>`). This is the
+  strongest candidate cause, not a proven one: proving it would require installing `procps`
+  in the image, which is a product/Dockerfile change and outside this QA run's scope.
+- Literal scoped-test command:
+  `docker exec -u 1000 qa-wave1-debian-handshake sh -c 'cd /app && bun test --timeout 180000 ./test/worker-real-senpi.test.ts'`
+  -> true test exit 1 (inner `TEST_EXIT=1`; wrapper exit 0, not 124), 4s.
+- First failure (literal):
+  `error: senpi host ensure failed (exit=1): senpi host ensure: startup phase supervisor_bootstrap done at 108 ms`
+  thrown at `ensureAndConnect (/app/src/worker/senpi-rpc-client.ts:233:17)` from
+  `<anonymous> (/app/test/worker-real-senpi.test.ts:29:18)`.
+- Test totals: `0 pass / 1 fail`; `(fail) WorkerGatewayServer with real @code-yeongyu/senpi daemon > (unnamed) [2249.89ms]`.
+
+This is a stricter failure than preflight's Alpine result: on Alpine the BusyBox `ps` existed but
+rejected `-p`; on this Debian base the binary is absent entirely. So the handshake assertion in
+`beforeAll` (`await bridge.ensureAndConnect()`) was never reached, and no `/readyz` or bash/SSE
+assertion executed. Handshake status: NOT ESTABLISHED, with the exact error above.
+
+Proven by this run: the pinned image + frozen-lockfile install reaches the test and `host ensure`
+exits 1 at `supervisor_bootstrap` in ~108 ms. Not proven: that a missing `ps` is the sole cause;
+the error text names no missing binary, and the image also lacks `procps` entirely. What IS proven is
+that the documented Debian prerequisite from preflight (GNU `ps` available) is not satisfied by
+`oven/bun:1.4-debian` as published.
+
+## Executions of the same unchanged test (no duplicate harness)
+
+| Run | Session | Test sha256 | Result | Elapsed | Note |
+| --- | --- | --- | --- | --- | --- |
+| Owner run | bash_18 | e5dcce7d29e690aabd19f4fac9be54e86b784928b7f34a6e68343a10fd0f8a19 | exit 1 | 134s total, test 5s | Receipt defect: its `cat` of the in-container `/tmp/test-out.txt` was MSYS-translated to a Windows temp path, so stdout was not copied out. |
+| Receipt-repair continuation | bash_26 | same file, unchanged | exit 1 | 135s total, test 4s | Captured the literal output above; identical failure point, no additional probes. |
+
+No further runs were launched after these two; both harness sessions are exited. Neither run reported
+exit 124, so no timeout cut a command short; all budgets are recorded above.
+
+## Verified working (so the blocker is isolated to `host ensure`)
+
+- Image pull: exit 0, digest recorded; already cached from the owner run.
+- Container start: exit 0; sources staged via `docker exec tar` from the worktree (12 files), no host bind mount.
+- `bun install --frozen-lockfile`: exit 0 in 113s, 216 packages, `@code-yeongyu/senpi@2026.12.1-6`;
+  `dist/bundle/cli.js` present.
+- Test file loaded and executed under Bun 1.4.5 before failing in `beforeAll`.
+
+## Stale/dirty scope
+
+- Pre-run: no container named `qa-wave1-debian-handshake`; scratch dir absent.
+- Post-run: `git rev-parse HEAD` = 1f744b07b143e9218ed9418faa36c4e4f001e484 (unchanged, branch
+  `ulw/platform-v1-wave1`); `git status --porcelain` lists only the four untracked evidence files
+  (two PNGs, `wave1-preflight.txt`, this file). No product file edited, staged, or committed.
+- No credentials read or printed; no cluster or external service contacted or mutated.
+- Pre-existing `oven/bun:1-alpine` image untouched (IMAGES_REMOVED []); no unrelated container/images removed.
+
+## Cleanup receipts
+
+- `docker rm -f qa-wave1-debian-handshake` executed in both runs' traps; `CLEANUP_CONTAINER_GONE true`
+  each time, independently re-verified after the final run: no matching container in `docker ps -a`.
+- Scratch dir: both traps removed `C:/tmp/qa-wave1-debian-handshake`; `CLEANUP_TMPDIR_GONE true`,
+  `TMP_REALPATH_CHECK absent`, independently re-verified absent.
+- No stray harness processes after the runs (`NO_QA_PROCESSES`).
+- Image side effect, receipted deliberately: `oven/bun:1.4-debian` (353MB, digest above) remains cached.
+  It is the prerequisite image the preflight flagged as the next unblock step, so it was kept rather than
+  removed; `IMAGES_ADDED []` / `IMAGES_REMOVED []` confirm no other image changed.
+
+## Narrowest unblock
+
+The repository-pinned runtime image cannot satisfy senpi's host liveness probe. Unblock options
+(product change, deliberately not made here):
+1. Install `procps` in the `Dockerfile.worker` runtime stage (e.g. `apt-get install -y --no-install-recommends procps`)
+   and rebuild, then re-run this same scoped test; this is the first experiment that would confirm
+   or refute the `ps` hypothesis.
+2. or make the senpi liveness probe portable so it does not require `ps`.
+Until one of those lands, this handshake check remains BLOCKED on any host, not only on win32.
+

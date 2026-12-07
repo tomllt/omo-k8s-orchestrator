@@ -1,0 +1,159 @@
+{
+  "results": [
+    {
+      "file": "src/shared/sse.ts",
+      "line": 3,
+      "exists": true,
+      "total": 57,
+      "content": "export function formatSseEvent(event: StreamEvent): string {"
+    },
+    {
+      "file": "src/worker/gateway.ts",
+      "line": 228,
+      "exists": true,
+      "total": 441,
+      "content": "if (req.method === \"GET\" && streamMatch) {"
+    },
+    {
+      "file": "src/worker/gateway.ts",
+      "line": 223,
+      "exists": true,
+      "total": 441,
+      "content": "if (req.method === \"POST\" && pathname === \"/v1/tasks\") {"
+    },
+    {
+      "file": "src/orchestrator/server.ts",
+      "line": 62,
+      "exists": true,
+      "total": 148,
+      "content": "if (req.method === \"POST\" && pathname === \"/api/v1/tasks\") {"
+    },
+    {
+      "file": "src/orchestrator/manager.ts",
+      "line": 49,
+      "exists": true,
+      "total": 490,
+      "content": "private readonly tasks = new Map<string, InternalTaskEntry>()"
+    },
+    {
+      "file": "src/worker/gateway.ts",
+      "line": 39,
+      "exists": true,
+      "total": 441,
+      "content": "private readonly tasks = new Map<string, WorkerTaskState>()"
+    },
+    {
+      "file": "src/orchestrator/manager.ts",
+      "line": 135,
+      "exists": true,
+      "total": 490,
+      "content": "if (this.tasks.has(taskId)) {"
+    },
+    {
+      "file": "src/worker/gateway.ts",
+      "line": 264,
+      "exists": true,
+      "total": 441,
+      "content": "if (this.tasks.has(taskId)) {"
+    },
+    {
+      "file": "src/shared/sse.ts",
+      "line": 4,
+      "exists": true,
+      "total": 57,
+      "content": "return `id: ${event.seq}\\nevent: ${event.type}\\ndata: ${JSON.stringify(event)}\\n\\n`"
+    },
+    {
+      "file": "src/shared/types.ts",
+      "line": 55,
+      "exists": true,
+      "total": 107,
+      "content": "| \"heartbeat\""
+    },
+    {
+      "file": "src/orchestrator/pod-spec.ts",
+      "line": 63,
+      "exists": true,
+      "total": 114,
+      "content": "restartPolicy: \"Never\","
+    },
+    {
+      "file": "src/orchestrator/pod-spec.ts",
+      "line": 25,
+      "exists": true,
+      "total": 114,
+      "content": "const activeDeadlineSeconds = Math.max(60, opts.executionTimeoutSec + opts.idleTimeoutSec + 60)"
+    },
+    {
+      "file": "src/orchestrator/pod-spec.ts",
+      "line": 81,
+      "exists": true,
+      "total": 114,
+      "content": "cpu: opts.request.resources?.cpuRequest ?? \"250m\","
+    },
+    {
+      "file": "src/orchestrator/pod-spec.ts",
+      "line": 67,
+      "exists": true,
+      "total": 114,
+      "content": "runAsNonRoot: true,"
+    },
+    {
+      "file": "k8s/rbac.yaml",
+      "line": 15,
+      "exists": true,
+      "total": 33,
+      "content": "verbs: [\"create\", \"get\", \"list\", \"watch\", \"delete\"]"
+    },
+    {
+      "file": "k8s/worker-networkpolicy.yaml",
+      "line": 11,
+      "exists": true,
+      "total": 20,
+      "content": "- Ingress"
+    },
+    {
+      "file": "k8s/orchestrator-deployment.yaml",
+      "line": 24,
+      "exists": true,
+      "total": 95,
+      "content": "replicas: 1"
+    },
+    {
+      "file": "src/worker/gateway.ts",
+      "line": 167,
+      "exists": true,
+      "total": 441,
+      "content": "if (normalized.type === \"bash_end\") {"
+    },
+    {
+      "file": "src/orchestrator/manager.ts",
+      "line": 166,
+      "exists": true,
+      "total": 490,
+      "content": "request: req,"
+    },
+    {
+      "file": "src/shared/types.ts",
+      "line": 30,
+      "exists": true,
+      "total": 107,
+      "content": "env?: Record<string, string>"
+    },
+    {
+      "file": "src/orchestrator/manager.ts",
+      "line": 436,
+      "exists": true,
+      "total": 490,
+      "content": "record.podDestroyed = true"
+    },
+    {
+      "file": "src/shared/types.ts",
+      "line": 3,
+      "exists": true,
+      "total": 107,
+      "content": "export type TaskPhase ="
+    }
+  ],
+  "bad": []
+}

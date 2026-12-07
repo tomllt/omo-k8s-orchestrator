@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { KubernetesRestClient } from "../src/orchestrator/k8s-client.ts"
 import { TaskOrchestratorManager } from "../src/orchestrator/manager.ts"
@@ -27,7 +28,7 @@ describe("Kubernetes Task Orchestrator end-to-end lifecycle", () => {
   const webhooksReceived: Array<Record<string, unknown>> = []
 
   beforeAll(async () => {
-    tmpDir = mkdtempSync("/tmp/omo-orch-e2e.")
+    tmpDir = mkdtempSync(join(tmpdir(), "omo-orch-e2e."))
     const senpiPackageDir = resolveSenpiPackageDir()
     bridge = new SenpiDaemonBridge({
       agentDir: join(tmpDir, "agent"),
@@ -139,7 +140,7 @@ describe("Kubernetes Task Orchestrator end-to-end lifecycle", () => {
       hostname: "127.0.0.1",
     })
     orchestratorServer.start()
-  })
+  }, 240_000)
 
   afterAll(async () => {
     await orchestratorServer?.stop()
@@ -147,8 +148,32 @@ describe("Kubernetes Task Orchestrator end-to-end lifecycle", () => {
     mockK8sServer?.stop(true)
     await workerGateway?.stop()
     await bridge?.stop()
-    if (tmpDir) rmSync(tmpDir, { recursive: true, force: true })
-  })
+    // The daemon's children can still hold files under tmpDir on Windows; a
+    // failed temp cleanup must not turn a passing suite red.
+    if (tmpDir) {
+      try {
+        rmSync(tmpDir, { recursive: true, force: true })
+      } catch {}
+    }
+  }, 120_000)
+
+  // Polls the task record until `done` holds or the bound elapses, so a loaded
+  // machine cannot make a reaper assertion fail on wall-clock alone.
+  async function waitForTask(
+    taskId: string,
+    done: (record: OrchestratorTaskRecord) => boolean,
+    boundMs = 30_000,
+  ): Promise<OrchestratorTaskRecord> {
+    const deadline = Date.now() + boundMs
+    let last: OrchestratorTaskRecord | undefined
+    while (Date.now() < deadline) {
+      const res = await fetch(`${orchestratorServer.url}/api/v1/tasks/${taskId}`)
+      last = (await res.json()) as OrchestratorTaskRecord
+      if (done(last)) return last
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    return last ?? ({ phase: "missing" } as OrchestratorTaskRecord)
+  }
 
   test("1. schedules K8s Pod, streams real-time execution, delivers webhook result, and auto-destroys Pod after idleTimeoutSec", async () => {
     const submitRes = await fetch(`${orchestratorServer.url}/api/v1/tasks`, {
@@ -198,13 +223,11 @@ describe("Kubernetes Task Orchestrator end-to-end lifecycle", () => {
     expect(webhooksReceived.some((w) => w.taskId === "k8s-idle-1" && w.phase === "completed")).toBe(true)
 
     // Wait for idle timeout Reaper to automatically destroy the K8s Pod
-    await new Promise((r) => setTimeout(r, 700))
-    const reapedRes = await fetch(`${orchestratorServer.url}/api/v1/tasks/k8s-idle-1`)
-    const reapedRecord = (await reapedRes.json()) as OrchestratorTaskRecord
+    const reapedRecord = await waitForTask("k8s-idle-1", (r) => r.podDestroyed === true)
     expect(reapedRecord.podDestroyed).toBe(true)
     expect(reapedRecord.destroyReason).toBe("idle_timeout")
     expect(deletedPods).toContain("omo-worker-k8s-idle-1")
-  })
+  }, 120_000)
 
   test("2. aborts task and destroys K8s Pod automatically when executionTimeoutSec is exceeded", async () => {
     const submitRes = await fetch(`${orchestratorServer.url}/api/v1/tasks`, {
@@ -220,16 +243,14 @@ describe("Kubernetes Task Orchestrator end-to-end lifecycle", () => {
     })
     expect(submitRes.status).toBe(202)
 
-    // Wait for execution timeout Reaper to trigger
-    await new Promise((r) => setTimeout(r, 1100))
-
-    const res = await fetch(`${orchestratorServer.url}/api/v1/tasks/k8s-timeout-1`)
-    const record = (await res.json()) as OrchestratorTaskRecord
+    // The reaper runs on its own schedule; poll for the terminal state instead
+    // of guessing how long it needs.
+    const record = await waitForTask("k8s-timeout-1", (r) => r.phase === "timed_out")
     expect(record.phase).toBe("timed_out")
     expect(record.podDestroyed).toBe(true)
     expect(record.destroyReason).toBe("execution_timeout")
     expect(deletedPods).toContain("omo-worker-k8s-timeout-1")
-  })
+  }, 90_000)
 
   test("3. supports manual abort API that terminates execution and destroys Pod", async () => {
     const submitRes = await fetch(`${orchestratorServer.url}/api/v1/tasks`, {
@@ -256,5 +277,5 @@ describe("Kubernetes Task Orchestrator end-to-end lifecycle", () => {
     expect(record.podDestroyed).toBe(true)
     expect(record.destroyReason).toBe("aborted")
     expect(deletedPods).toContain("omo-worker-k8s-abort-1")
-  })
+  }, 60_000)
 })

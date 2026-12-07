@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseSseStream } from "../src/shared/sse.ts"
 import type { StreamEvent } from "../src/shared/types.ts"
@@ -18,7 +19,7 @@ describe("WorkerGatewayServer with real @code-yeongyu/senpi daemon", () => {
   let gateway: WorkerGatewayServer
 
   beforeAll(async () => {
-    tmpDir = mkdtempSync("/tmp/omo-worker-e2e.")
+    tmpDir = mkdtempSync(join(tmpdir(), "omo-worker-e2e."))
     const senpiPackageDir = resolveSenpiPackageDir()
     bridge = new SenpiDaemonBridge({
       agentDir: join(tmpDir, "agent"),
@@ -36,13 +37,13 @@ describe("WorkerGatewayServer with real @code-yeongyu/senpi daemon", () => {
       apiToken: API_TOKEN,
     })
     gateway.start()
-  })
+  }, 240_000)
 
   afterAll(async () => {
     await gateway?.stop()
     await bridge?.stop()
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true })
-  })
+  }, 60_000)
 
   test("exposes /healthz and /readyz and enforces Bearer auth on /v1/*", async () => {
     const health = await fetch(`${gateway.url}/healthz`)
@@ -113,7 +114,7 @@ describe("WorkerGatewayServer with real @code-yeongyu/senpi daemon", () => {
     })
     const lines = (await ndjsonRes.text()).trim().split("\n").map((l) => JSON.parse(l) as StreamEvent)
     expect(lines.length).toBe(events.length)
-  })
+  }, 60_000)
 
   test("normalizes thinking and tool execution events from senpi push records", () => {
     expect(

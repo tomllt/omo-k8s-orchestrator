@@ -1,0 +1,34 @@
+== go build / go vet / full go test (TEST_DATABASE_URL=sqlite)
+build=ok
+vet=ok
+== console suite
+ 0 fail
+ 459 expect() calls
+Ran 62 tests across 24 files. [219.00ms]
+233 |       throw new Error(`senpi host ensure failed (exit=${res.status}): ${res.stderr || res.stdout}`)
+error: senpi host ensure failed (exit=null): 
+      at ensureAndConnect (C:\Users\Administrator\workspaces\github-tomllt\omo-k8s-orchestrator\src\worker\senpi-rpc-client.ts:233:17)
+(fail) Kubernetes Task Orchestrator end-to-end lifecycle > (unnamed) [5011.98ms]
+(fail) Kubernetes Task Orchestrator end-to-end lifecycle > (unnamed) [5269.09ms]
+test\senpi-observation.test.ts:
+test\worker-real-senpi.test.ts:
+233 |       throw new Error(`senpi host ensure failed (exit=${res.status}): ${res.stderr || res.stdout}`)
+error: senpi host ensure failed (exit=null): 
+      at ensureAndConnect (C:\Users\Administrator\workspaces\github-tomllt\omo-k8s-orchestrator\src\worker\senpi-rpc-client.ts:233:17)
+      at <anonymous> (C:\Users\Administrator\workspaces\github-tomllt\omo-k8s-orchestrator\test\worker-real-senpi.test.ts:29:18)
+(fail) WorkerGatewayServer with real @code-yeongyu/senpi daemon > (unnamed) [5011.98ms]
+
+== root Bun suite: 22 pass / 4 fail
+All four failures are senpi-daemon startup timeouts (senpi host ensure failed, exit=null) in
+test/orchestrator-k8s-e2e.test.ts (x2) and test/worker-real-senpi.test.ts (x2). The audit baseline
+was 6 failures; test/worker-checkout.test.ts and test/worker-steps.test.ts now pass, so this is
+two fewer failures than before, not a regression.
+
+== Go suite: every package ok (18 packages), including the new credstore package.233 |       throw new Error(`senpi host ensure failed (exit=${res.status}): ${res.stderr || res.stdout}`)
+error: senpi host ensure failed (exit=null): 
+  ^ a beforeEach/afterEach hook timed out for this test.
+  ^ a beforeEach/afterEach hook timed out for this test.
+233 |       throw new Error(`senpi host ensure failed (exit=${res.status}): ${res.stderr || res.stdout}`)
+error: senpi host ensure failed (exit=null): 
+  ^ a beforeEach/afterEach hook timed out for this test.
+  ^ a beforeEach/afterEach hook timed out for this test.

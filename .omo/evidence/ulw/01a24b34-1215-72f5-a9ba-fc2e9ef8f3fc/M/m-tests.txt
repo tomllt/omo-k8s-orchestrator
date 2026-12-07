@@ -1,0 +1,39 @@
+== M4/M5/M6/M7/M8 targeted tests (Go)
+=== RUN   TestNorthStarMetricQueryFailure
+--- PASS: TestNorthStarMetricQueryFailure (1.24s)
+=== RUN   TestCredentialWriteEncryptsAndFingerprintsPlaintext
+--- PASS: TestCredentialWriteEncryptsAndFingerprintsPlaintext (0.37s)
+=== RUN   TestCredentialWriteRequiresEncryption
+--- PASS: TestCredentialWriteRequiresEncryption (0.39s)
+=== RUN   TestCredentialsWriteOnly
+--- PASS: TestCredentialsWriteOnly (0.52s)
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments/task-dot-segment
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments/task-slash
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments/attempt-slash
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments/kind-slash
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments/empty-task
+--- PASS: TestArtifactRegistrationRejectsInvalidKeySegments (0.00s)
+=== RUN   TestArtifactRegistrationDoesNotClassifyOtherInsertErrorsAsDuplicate
+--- PASS: TestArtifactRegistrationDoesNotClassifyOtherInsertErrorsAsDuplicate (0.29s)
+=== RUN   TestCancelDispatchFailureRecordsUnknown
+--- PASS: TestCancelDispatchFailureRecordsUnknown (0.36s)
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api	3.682s
+=== RUN   TestRevokeQueuedDispatchRecordsCancellation
+--- PASS: TestRevokeQueuedDispatchRecordsCancellation (0.57s)
+=== RUN   TestRevokeQueuedDispatchLostRaceReturnsStateConflict
+--- PASS: TestRevokeQueuedDispatchLostRaceReturnsStateConflict (0.78s)
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/dispatch	1.787s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/credstore	0.133s [no tests to run]
+
+== M3/M9/M10 targeted tests (Bun)
+(pass) Task 97: exact baseline checkout, repo-scoped creds & bound internal cancel > bound internal cancel endpoint rejects mismatched identity and accepts bound caller [1.61ms]
+
+ 6 pass
+ 0 fail
+ 59 expect() calls
+Ran 6 tests across 2 files. [60.13s]
+
+== M10 static hosting test
+--- PASS: TestStaticHosting (0.09s)
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api	0.499s

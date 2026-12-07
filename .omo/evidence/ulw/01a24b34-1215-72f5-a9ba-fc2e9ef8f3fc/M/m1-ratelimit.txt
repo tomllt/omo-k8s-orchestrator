@@ -1,0 +1,11 @@
+== M1: wrong password with a rotating X-Forwarded-For must still hit one bucket (429 after the limit)
+attempt 1 xff=10.0.0.1 -> 401
+attempt 2 xff=10.0.0.2 -> 401
+attempt 3 xff=10.0.0.3 -> 401
+attempt 4 xff=10.0.0.4 -> 429
+attempt 5 xff=10.0.0.5 -> 429
+attempt 6 xff=10.0.0.6 -> 429
+attempt 7 xff=10.0.0.7 -> 429
+attempt 8 xff=10.0.0.8 -> 429
+== a correct login after the limit is still blocked (the bucket is keyed on the peer, not the header)
+correct-password=429

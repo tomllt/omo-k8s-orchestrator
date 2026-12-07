@@ -1,0 +1,11 @@
+== the hardened Pod spec the real apiserver accepted
+omo-w-att-init-tsk-1796650105758195500-4c62798115c745f3
+{"runAsNonRoot":true}
+false
+
+{"app.kubernetes.io/name":"omo-worker","omo.dev/attempt-id":"att_init_tsk_1796650105758195500_87dfe0e5","omo.dev/fence":"1","omo.dev/task-id":"tsk_1796650105758195500_87dfe0e5"}
+
+== worker container state and logs
+NAME                                                      READY   STATUS              RESTARTS   AGE
+omo-w-att-init-tsk-1796650105758195500-4c62798115c745f3   0/1     ContainerCreating   0          52s
+Error from server (BadRequest): container "worker" in pod "omo-w-att-init-tsk-1796650105758195500-4c62798115c745f3" is waiting to start: ContainerCreating

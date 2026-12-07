@@ -1,0 +1,8 @@
+# bun test test/worker-real-senpi.test.ts (real @code-yeongyu/senpi daemon)
+(pass) WorkerGatewayServer with real @code-yeongyu/senpi daemon > exposes /healthz and /readyz and enforces Bearer auth on /v1/* [2.47ms]
+(pass) WorkerGatewayServer with real @code-yeongyu/senpi daemon > executes real bash command via senpi daemon and streams SSE + NDJSON events [5593.75ms]
+(pass) WorkerGatewayServer with real @code-yeongyu/senpi daemon > normalizes thinking and tool execution events from senpi push records [0.05ms]
+ 3 pass
+ 0 fail
+ 23 expect() calls
+Ran 3 tests across 1 file. [56.95s]

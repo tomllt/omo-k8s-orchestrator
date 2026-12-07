@@ -1,0 +1,20 @@
+== POST /api/v1/projects/prj_env/tasks with category=code (queues immediately)
+{"id":"tsk_1796650105758195500_87dfe0e5","status":"queued","queuedDeadline":"2026-12-07T13:58:25.758195500Z"}
+
+status=202
+
+== worker Pods (real PodClient -> real apiserver)
+NAME                                                      READY   STATUS              RESTARTS   AGE   IP       NODE             NOMINATED NODE   READINESS GATES
+omo-w-att-init-tsk-1796650105758195500-4c62798115c745f3   0/1     ContainerCreating   0          21s   <none>   docker-desktop   <none>           <none>
+
+== attempts
+att_init_tsk_1796650105758195500_87dfe0e5|bound|7f57128c-ebe0-4ccd-be0a-77595086fa56
+
+== events
+1 task_queued
+1 task_classification_required
+1 task_classification_required
+1 task_classification_required
+2 task_queued
+2 attempt_launching
+3 attempt_bound

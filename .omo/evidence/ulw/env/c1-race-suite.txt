@@ -1,0 +1,25 @@
+== host: go version go1.27.1 windows/amd64, gcc absent (CGO_ENABLED=0)
+== so -race runs in a Linux Go container (gcc + cgo native)
+== docker: 29.9.2 image: golang:1.27-bookworm
+
+== go test -race ./... -count=1 (controlplane)
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/cmd/controld	6.143s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/admission	22.042s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api	46.980s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/authz	25.016s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract	1.075s
+?   	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract/cmd/contractgen	[no test files]
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/credstore	1.029s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/dispatch	14.256s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events	19.049s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/gates	25.706s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/kube	1.029s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/objstore	1.027s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/pgcompat	1.021s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/reconcile	8.855s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/sse	4.045s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/store	4.735s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb	14.501s
+?   	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb/parity	[no test files]
+
+== exit status: 0

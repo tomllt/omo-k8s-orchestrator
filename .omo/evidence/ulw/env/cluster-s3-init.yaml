@@ -1,0 +1,14 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: s3-bucket-init
+  namespace: omo-system
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: init
+          image: oven/bun:1.4-debian
+          command: ["bun","-e","const r=await fetch('http://seaweedfs.omo-system.svc:8333/omo-artifacts',{method:'PUT'});console.log('bucket create',r.status);const h=await fetch('http://seaweedfs.omo-system.svc:8333/omo-artifacts/healthcheck.txt',{method:'PUT',body:'ok'});console.log('put',h.status);const g=await fetch('http://seaweedfs.omo-system.svc:8333/omo-artifacts/healthcheck.txt');console.log('get',g.status,await g.text());"]

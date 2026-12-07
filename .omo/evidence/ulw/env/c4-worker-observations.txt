@@ -1,0 +1,47 @@
+== worker Pod: omo-w-att-init-tsk-1796656938382119500-b12ef4ed110f7ad1   attempt: att_init_tsk_1796656938382119500_dce72676
+== restarts: 1   ready: true
+== worker /healthz: {"ok":true,"pid":30}
+== worker /readyz ready flag: {"ready":true,"daemonPid":30,"protocol":{"protocolVersion":1
+== worker /v1/tasks without token: 401
+
+== POST a real bash task to the in-cluster worker gateway
+{"taskId":"obs-proof-5","sessionId":"rpc-1","phase":"running","streamUrl":"/v1/tasks/obs-proof-5/stream","resultUrl":"/v1/tasks/obs-proof-5"}
+status=202
+
+== the worker task result
+{"taskId":"obs-proof-5","sessionId":"rpc-1","phase":"completed","output":"OBS_PROOF_STEP_1\nOBS_PROOF_STEP_2\n","exitCode":0,"startedAt":"2026-12-07T15:24:35.981Z","finishedAt":"2026-12-07T15:24:37.037Z","durationMs":1056}
+
+== observations the control plane accepted for this attempt
+2 attempt_launching {"fence": 1, "podName": "omo-w-att-init-tsk-1796656938382119500-b12ef4ed110f7ad1"}
+3 attempt_bound {"podUid": "60afbd99-cb8e-481e-aab3-4357c892e8a0", "podName": "omo-w-att-init-tsk-1796656938382119500-b12ef4ed110f7ad1"}
+4 tool_started {"deliveryId": "att_init_tsk_1796656938382119500_dce72676:1"}
+5 progress_note {"deliveryId": "att_init_tsk_1796656938382119500_dce72676:2"}
+6 progress_note {"deliveryId": "att_init_tsk_1796656938382119500_dce72676:3"}
+7 tool_finished {"deliveryId": "att_init_tsk_1796656938382119500_dce72676:4"}
+8 progress_note {"phase": "completed", "deliveryId": "att_init_tsk_1796656938382119500_dce72676:5", "durationMs": 1056}
+
+== the same events on the authenticated SSE stream (task tsk_1796656938382119500_dce72676)
+id: 1
+event: task_queued
+data: {"v":1,"taskId":"tsk_1796656938382119500_dce72676","attemptId":null,"cursor":1,"type":"task_queued","at":"2026-12-07T15:22:18.38212Z","payload":{"transition":{"from":null,"taskVersion":1,"to":"queued"}}}
+
+id: 2
+event: attempt_launching
+data: {"v":1,"taskId":"tsk_1796656938382119500_dce72676","attemptId":"att_init_tsk_1796656938382119500_dce72676","cursor":2,"type":"attempt_launching","at":"2026-12-07T15:22:18.40215Z","payload":{"fence":1,"podName":"omo-w-att-init-tsk-1796656938382119500-b12ef4ed110f7ad1"}}
+
+id: 3
+event: attempt_bound
+data: {"v":1,"taskId":"tsk_1796656938382119500_dce72676","attemptId":"att_init_tsk_1796656938382119500_dce72676","cursor":3,"type":"attempt_bound","at":"2026-12-07T15:22:18.674351Z","payload":{"podName":"omo-w-att-init-tsk-1796656938382119500-b12ef4ed110f7ad1","podUid":"60afbd99-cb8e-481e-aab3-4357c892e8a0"}}
+
+id: 4
+event: tool_started
+data: {"v":1,"taskId":"tsk_1796656938382119500_dce72676","attemptId":"att_init_tsk_1796656938382119500_dce72676","cursor":4,"type":"tool_started","at":"2026-12-07T15:24:36.831817Z","payload":{"deliveryId":"att_init_tsk_1796656938382119500_dce72676:1"}}
+
+id: 5
+event: progress_note
+data: {"v":1,"taskId":"tsk_1796656938382119500_dce72676","attemptId":"att_init_tsk_1796656938382119500_dce72676","cursor":5,"type":"progress_note","at":"2026-12-07T15:24:36.836867Z","payload":{"deliveryId":"att_init_tsk_1796656938382119500_dce72676:2"}}
+
+id: 6
+event: progress_note
+data: {"v":1,"taskId":"tsk_1
+== unauthenticated SSE status: 401

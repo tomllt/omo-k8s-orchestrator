@@ -1,0 +1,24 @@
+== the hardened Pod the real apiserver accepted and ran
+omo-w-att-init-tsk-1796655258532272800-05da6fcad8aac72b
+
+== pod securityContext (pod-level fields only)
+{"runAsNonRoot":true}
+
+== container securityContext (readOnlyRootFilesystem lives here)
+{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true}
+
+== volumes and mounts
+[{"name":"leaf-identity","secret":{"defaultMode":420,"secretName":"omo-leaf-att-init-tsk-1796655258532272800-f0d4614e"}},{"emptyDir":{},"name":"workspace"},{"emptyDir":{},"name":"tmp"}]
+[{"mountPath":"/var/run/omo/leaf-identity","name":"leaf-identity","readOnly":true},{"mountPath":"/workspace","name":"workspace"},{"mountPath":"/tmp","name":"tmp"}]
+
+== automountServiceAccountToken
+false
+
+== state after the fixes
+NAME                                                      READY   STATUS    RESTARTS      AGE
+omo-w-att-init-tsk-1796655258532272800-05da6fcad8aac72b   1/1     Running   1 (25m ago)   26m
+
+== leaf Secret created before the Pod
+secret/omo-leaf-att-init-tsk-1796652278050612100-a75faf42
+secret/omo-leaf-att-init-tsk-1796652359836399400-71785534
+secret/omo-leaf-att-init-tsk-1796652649341407000-650f0d5c

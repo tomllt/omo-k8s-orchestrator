@@ -1,0 +1,13 @@
+== namespace workloads
+NAME                                READY   STATUS      RESTARTS   AGE     IP          NODE             NOMINATED NODE   READINESS GATES
+omo-controlplane-78fd476586-tsjkd   1/1     Running     0          35s     10.1.0.13   docker-desktop   <none>           <none>
+postgres-6df494b764-nqhp6           1/1     Running     0          4m33s   10.1.0.7    docker-desktop   <none>           <none>
+s3-bucket-init-h55lv                0/1     Completed   0          3m41s   10.1.0.10   docker-desktop   <none>           <none>
+seaweedfs-67c8c5ff6b-48fxp          1/1     Running     0          4m13s   10.1.0.9    docker-desktop   <none>           <none>
+
+== readyz through the service (in-cluster port-forward)
+readyz=200
+healthz=200
+
+== tables created by AUTO_MIGRATE in the cluster Postgres
+15

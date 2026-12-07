@@ -1,0 +1,49 @@
+== before
+NAME                                                          READY   STATUS      RESTARTS      AGE
+pod/omo-controlplane-69dcc6f4df-s2p6z                         1/1     Running     0             51m
+pod/omo-w-att-init-tsk-1796656938382119500-b12ef4ed110f7ad1   1/1     Running     1 (14m ago)   15m
+pod/postgres-6df494b764-nqhp6                                 1/1     Running     0             139m
+pod/s3-bucket-init-h55lv                                      0/1     Completed   0             138m
+pod/seaweedfs-67c8c5ff6b-48fxp                                1/1     Running     0             138m
+
+NAME                       TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)    AGE
+service/omo-controlplane   ClusterIP   10.96.9.60      <none>        80/TCP     137m
+service/postgres           ClusterIP   10.109.223.82   <none>        5432/TCP   139m
+service/seaweedfs          ClusterIP   10.105.137.3    <none>        8333/TCP   138m
+
+
+== deleting workloads
+deployment.apps "omo-controlplane" deleted from omo-system namespace
+deployment.apps "postgres" deleted from omo-system namespace
+deployment.apps "seaweedfs" deleted from omo-system namespace
+job.batch "s3-bucket-init" deleted from omo-system namespace
+pod "omo-w-att-init-tsk-1796656938382119500-b12ef4ed110f7ad1" deleted from omo-system namespace
+secret "omo-leaf-att-init-tsk-1796652278050612100-a75faf42" deleted from omo-system namespace
+secret "omo-leaf-att-init-tsk-1796652359836399400-71785534" deleted from omo-system namespace
+secret "omo-leaf-att-init-tsk-1796652649341407000-650f0d5c" deleted from omo-system namespace
+secret "omo-leaf-att-init-tsk-1796654856256324700-80a37ed1" deleted from omo-system namespace
+secret "omo-leaf-att-init-tsk-1796655258532272800-f0d4614e" deleted from omo-system namespace
+secret "omo-leaf-att-init-tsk-1796656938382119500-dce72676" deleted from omo-system namespace
+
+== read-back: remaining objects in omo-system
+NAME                       TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)    AGE
+service/omo-controlplane   ClusterIP   10.96.9.60      <none>        80/TCP     137m
+service/postgres           ClusterIP   10.109.223.82   <none>        5432/TCP   139m
+service/seaweedfs          ClusterIP   10.105.137.3    <none>        8333/TCP   139m
+
+NAME                              TYPE     DATA   AGE
+secret/omo-controlplane-secrets   Opaque   6      139m
+
+NAME                                DATA   AGE
+configmap/kube-root-ca.crt          1      145m
+configmap/omo-controlplane-config   5      137m
+
+== namespace still present (kept for reuse):
+namespace/omo-system
+NAME                              TYPE     DATA   AGE
+secret/omo-controlplane-secrets   Opaque   6      139m
+
+NAME                         DATA   AGE
+configmap/kube-root-ca.crt   1      145m
+NAME                         DATA   AGE
+configmap/kube-root-ca.crt   1      145m

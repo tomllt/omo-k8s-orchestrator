@@ -1,0 +1,24 @@
+== port-forward logs:
+Forwarding from 127.0.0.1:18080 -> 8080
+Forwarding from [::1]:18080 -> 8080
+Forwarding from 127.0.0.1:18333 -> 8333
+Forwarding from [::1]:18333 -> 8333
+== login response head: {"accessToken":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c3JfZW52IiwiZW1
+== token length: 383
+
+== artifact list via product API
+{"items":[{"bytes":63,"id":"art_env_c5_1","kind":"patch","sha256":"7b16b4f043db7e5f19a7eba173345c45f60242690c5bef58cbbe039809595dd1"}]}
+
+status=200
+
+== download route
+{"artifactId":"art_env_c5_1","expiresAt":"2026-12-07T15:02:32Z","url":"http://seaweedfs.omo-system.svc:8333/omo-artifacts/tsk_1796655258532272800_f0d4614e/att_init_tsk_1796655258532272800_f0d4614e/patch?X-Amz-Algorithm=AWS4-HMAC-SHA256\u0026X-Amz-Credential=omokey%2F20261207%2Fus-east-1%2Fs3%2Faws4_request\u0026X-Amz-Date=20261207T145732Z\u0026X-Amz-Expires=300\u0026X-Amz-SignedHeaders=host\u0026X-Amz-Signature=ab0f18f8d2fa1116a5e5190173d8958678a79877664072f95efd1f239b90b8bd"}
+
+status=200
+
+download status=200 bytes=63
+== body:
+artifact written through the S3 client at 2026-12-07T14:56:40Z
+
+== unauthenticated download must be rejected
+status=401

@@ -1,0 +1,22 @@
+# go build ./... && go vet ./... && TEST_DATABASE_URL=sqlite:./.tmp/final3.db go test ./... -count=1
+build: ok
+vet: ok
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/cmd/controld	78.528s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/admission	74.466s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api	172.123s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/authz	76.800s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract	5.718s
+?   	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract/cmd/contractgen	[no test files]
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/credstore	0.932s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/dispatch	62.165s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events	58.248s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/gates	100.309s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/kube	2.690s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/objstore	3.277s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/pgcompat	3.008s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/reconcile	63.030s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/sse	25.697s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/store	46.624s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb	127.103s
+?   	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb/parity	[no test files]
+go test exit=0

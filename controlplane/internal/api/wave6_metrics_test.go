@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,6 +58,18 @@ func TestNorthStarMetric(t *testing.T) {
 	m := decodeMap(t, rec)
 	if int(m["weeklyAcceptedTasks"].(float64)) != 2 {
 		t.Fatalf("north star numerator must count accepted successes only: want 2, got %v", m["weeklyAcceptedTasks"])
+	}
+}
+
+func TestNorthStarMetricQueryFailure(t *testing.T) {
+	db, srv := setupWave5TestEnv(t)
+	if _, err := db.Handle.Exec(`DROP TABLE commands`); err != nil {
+		t.Fatal(err)
+	}
+	admin := Caller{UserID: "u_admin", IsPlatformAdmin: true}
+	rec := doWave5Req(t, srv, admin, http.MethodGet, "/api/v1/metrics/north-star", nil, nil)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "humanInterventionRate") {
+		t.Fatalf("want 500 naming humanInterventionRate, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

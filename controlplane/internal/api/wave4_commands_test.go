@@ -147,6 +147,58 @@ func TestCancelRunningRequestsThenWaits(t *testing.T) {
 	}
 }
 
+func TestCancelDispatchFailureRecordsUnknown(t *testing.T) {
+	db, _ := newTestPlatform(t)
+	deliveryErr := errors.New("cancel delivery not confirmed")
+	srv := api.NewServer(db.Handle, events.NewBroker(), api.ServerOptions{
+		CancelDispatcher: func(_ context.Context, taskID, attemptID, commandID string) error {
+			if taskID != "tsk_m6" || attemptID != "att_m6" || commandID != "cmd_m6" {
+				t.Fatalf("unexpected dispatch binding: %s %s %s", taskID, attemptID, commandID)
+			}
+			return deliveryErr
+		},
+	})
+	seedUser(t, db, "u_m6", "m6@example.test")
+	seedProjectWithMember(t, db, "prj_m6", "active", 2, "u_m6", "submitter")
+	for _, stmt := range []string{
+		`INSERT INTO tasks (id, project_id, status, version, template_id, template_version, template_hash) VALUES ('tsk_m6', 'prj_m6', 'running', 1, 't', '1', 'h')`,
+		`INSERT INTO attempts (id, task_id, fence, status) VALUES ('att_m6', 'tsk_m6', 1, 'active')`,
+	} {
+		if _, err := db.Handle.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rr := doJSON(t, srv, http.MethodPost, "/api/v1/tasks/tsk_m6/commands", api.Caller{UserID: "u_m6"}, nil,
+		map[string]any{"commandId": "cmd_m6", "type": "cancel"})
+	var receipt api.CommandReceipt
+	if rr.Code != http.StatusAccepted {
+		t.Fatalf("want 202, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt.State != "unknown" || receipt.TaskStatus != "cancel_requested" || receipt.RejectReason != deliveryErr.Error() {
+		t.Errorf("want unknown cancel receipt with dispatch error, got %+v", receipt)
+	}
+	var state, taskState, reason string
+	if err := db.Handle.QueryRow(`
+		SELECT c.state, t.status, COALESCE(c.reject_reason, '')
+		FROM commands c JOIN tasks t ON t.id = c.task_id WHERE c.id = ?`, "cmd_m6").
+		Scan(&state, &taskState, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if state != "unknown" || taskState != "cancel_requested" || reason != deliveryErr.Error() {
+		t.Errorf("database states = (%s, %s, %q), want (unknown, cancel_requested, %q)", state, taskState, reason, deliveryErr)
+	}
+	var count int
+	if err := db.Handle.QueryRow(`SELECT COUNT(*) FROM task_events WHERE task_id = ? AND type = 'command_unknown'`, "tsk_m6").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Errorf("want one command_unknown event, got %d", count)
+	}
+}
+
 // Task 190: success evidence arriving during cancel_requested must not produce delivery or callback.
 func TestCancelRequestedBlocksDelivery(t *testing.T) {
 	db, _ := newTestPlatform(t)

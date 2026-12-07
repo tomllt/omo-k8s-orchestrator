@@ -12,6 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events"
 )
@@ -73,14 +76,20 @@ func (s *Server) replayOrConflict(ctx context.Context, w http.ResponseWriter, pr
 }
 
 // isUniqueViolation reports whether err is a unique-constraint failure. Postgres
-// exposes SQLSTATE 23505 through SQLState(); modernc/sqlite has no SQLSTATE, so its
-// UNIQUE-constraint error is recognised by message.
+// exposes SQLSTATE 23505; SQLite exposes extended constraint result codes.
 func isUniqueViolation(err error) bool {
 	var state interface{ SQLState() string }
 	if errors.As(err, &state) {
 		return state.SQLState() == "23505"
 	}
-	return strings.Contains(strings.ToLower(err.Error()), "unique")
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) {
+		switch sqliteErr.Code() {
+		case sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+			return true
+		}
+	}
+	return false
 }
 
 // Task 9, 68, 166, 167, 69, 168, 20, 155, 156: POST /api/v1/projects/{projectId}/tasks

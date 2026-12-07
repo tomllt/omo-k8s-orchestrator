@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api"
+	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events"
 )
 
@@ -61,7 +62,9 @@ func TestPinnedTemplateDoesNotDrift(t *testing.T) {
 	if rr1.Code != http.StatusAccepted {
 		t.Fatalf("submit 1 failed: %d %s", rr1.Code, rr1.Body.String())
 	}
-	var t1 struct{ ID string `json:"id"` }
+	var t1 struct {
+		ID string `json:"id"`
+	}
 	_ = json.Unmarshal(rr1.Body.Bytes(), &t1)
 
 	// Publish v2 template and remap project category.
@@ -80,7 +83,9 @@ func TestPinnedTemplateDoesNotDrift(t *testing.T) {
 	if rr2.Code != http.StatusAccepted {
 		t.Fatalf("submit 2 failed: %d %s", rr2.Code, rr2.Body.String())
 	}
-	var t2 struct{ ID string `json:"id"` }
+	var t2 struct {
+		ID string `json:"id"`
+	}
 	_ = json.Unmarshal(rr2.Body.Bytes(), &t2)
 
 	var v1, h1, v2, h2 string
@@ -183,6 +188,42 @@ func TestArtifactDigestMismatchBlocksRegistration(t *testing.T) {
 	}
 }
 
+type artifactPutSpy struct {
+	api.ObjectStore
+	putCalls int
+}
+
+func (s *artifactPutSpy) PutObject(context.Context, string, []byte, string) (api.ObjectMeta, error) {
+	s.putCalls++
+	return api.ObjectMeta{}, errors.New("unexpected artifact store call")
+}
+
+func TestArtifactRegistrationRejectsInvalidKeySegments(t *testing.T) {
+	for _, tc := range []struct {
+		name, taskID, attemptID, kind string
+	}{
+		{"task-dot-segment", "task/..", "att_1", "patch"},
+		{"task-slash", "task/other", "att_1", "patch"},
+		{"attempt-slash", "tsk_1", "att/sub", "patch"},
+		{"kind-slash", "tsk_1", "att_1", "patch/sub"},
+		{"empty-task", "", "att_1", "patch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &artifactPutSpy{}
+			_, err := api.RegisterVerifiedArtifact(context.Background(), nil, nil, store, api.ArtifactUploadInput{
+				TaskID: tc.taskID, AttemptID: tc.attemptID, Kind: tc.kind,
+			})
+			var invalid interface{ ErrorCode() contract.ErrorCode }
+			if !errors.As(err, &invalid) || invalid.ErrorCode() != contract.CodeInvalidRequest {
+				t.Errorf("want invalid_request, got %v", err)
+			}
+			if store.putCalls != 0 {
+				t.Errorf("want zero PutObject calls, got %d", store.putCalls)
+			}
+		})
+	}
+}
+
 // Task 183: duplicate (taskId, attemptId, kind) registration returns ErrArtifactDuplicate without second event.
 func TestArtifactDuplicateRegistrationConflicts(t *testing.T) {
 	db, _ := newTestPlatform(t)
@@ -210,6 +251,24 @@ func TestArtifactDuplicateRegistrationConflicts(t *testing.T) {
 	_ = db.Handle.QueryRow(`SELECT COUNT(*) FROM task_events WHERE task_id = 'tsk_183' AND type = 'artifact_ready'`).Scan(&evCount)
 	if evCount != 1 {
 		t.Fatalf("expected 1 artifact_ready event, got %d", evCount)
+	}
+}
+
+func TestArtifactRegistrationDoesNotClassifyOtherInsertErrorsAsDuplicate(t *testing.T) {
+	db, _ := newTestPlatform(t)
+	if _, err := db.Handle.Exec(`
+		CREATE TRIGGER reject_artifact_insert BEFORE INSERT ON artifacts
+		BEGIN
+			SELECT RAISE(ABORT, 'artifact storage must use a unique location');
+		END`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := api.RegisterVerifiedArtifact(context.Background(), db.Handle, nil, api.NewMemoryObjectStore(), api.ArtifactUploadInput{
+		TaskID: "tsk_m8", AttemptID: "att_m8", Kind: "patch", Content: []byte("patch"),
+	})
+	var driverErr interface{ Code() int }
+	if errors.Is(err, api.ErrArtifactDuplicate) || !errors.As(err, &driverErr) {
+		t.Fatalf("want original non-unique database error, got %v", err)
 	}
 }
 

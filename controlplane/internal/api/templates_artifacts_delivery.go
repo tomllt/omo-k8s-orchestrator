@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,12 +26,18 @@ import (
 const MaxPresignTTL = 900 * time.Second
 
 var (
-	ErrInvalidTemplateV3    = errors.New("api: invalid v3 template spec")
-	ErrInvalidReportV1      = errors.New("api: invalid v1 report schema")
-	ErrArtifactDigestCheck  = errors.New("api: artifact digest or byte size mismatch")
-	ErrArtifactDuplicate    = errors.New("api: artifact already registered for (taskId, attemptId, kind)")
-	ErrCallbackNotAllowed   = errors.New("api: callback host not in allowlist")
+	ErrInvalidTemplateV3   = errors.New("api: invalid v3 template spec")
+	ErrInvalidReportV1     = errors.New("api: invalid v1 report schema")
+	ErrArtifactDigestCheck = errors.New("api: artifact digest or byte size mismatch")
+	ErrArtifactDuplicate   = errors.New("api: artifact already registered for (taskId, attemptId, kind)")
+	ErrCallbackNotAllowed  = errors.New("api: callback host not in allowlist")
+	artifactKeySegment     = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 )
+
+type invalidArtifactInput string
+
+func (e invalidArtifactInput) Error() string                 { return string(e) }
+func (e invalidArtifactInput) ErrorCode() contract.ErrorCode { return contract.CodeInvalidRequest }
 
 // ValidateTemplateV3Spec enforces v3 template structure (Task 22):
 // schemaVersion==3/"v3", varSchema, tools (or toolAllowlist), limits, and validated flag.
@@ -176,8 +183,17 @@ type ArtifactUploadInput struct {
 // HEAD-verifies size & SHA-256, validates report v1 schema if kind=="report", rejects duplicates
 // with ErrArtifactDuplicate (409), and atomically writes the artifacts index + artifact_ready event.
 func RegisterVerifiedArtifact(ctx context.Context, db *sql.DB, broker *events.Broker, store ObjectStore, in ArtifactUploadInput) (ObjectMeta, error) {
+	for _, segment := range []struct{ field, value string }{
+		{"taskId", in.TaskID},
+		{"attemptId", in.AttemptID},
+		{"kind", in.Kind},
+	} {
+		if !artifactKeySegment.MatchString(segment.value) {
+			return ObjectMeta{}, invalidArtifactInput("api: invalid artifact " + segment.field + " key segment")
+		}
+	}
 	if in.Kind != "patch" && in.Kind != "report" {
-		return ObjectMeta{}, fmt.Errorf("api: invalid artifact kind %q", in.Kind)
+		return ObjectMeta{}, invalidArtifactInput(fmt.Sprintf("api: invalid artifact kind %q", in.Kind))
 	}
 	if in.Kind == "report" {
 		if err := ValidateReportV1(in.Content); err != nil {
@@ -215,7 +231,7 @@ func RegisterVerifiedArtifact(ctx context.Context, db *sql.DB, broker *events.Br
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		artID, in.TaskID, in.AttemptID, in.Kind, key, meta.SHA256, meta.Bytes,
 	); err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+		if isUniqueViolation(err) {
 			return ObjectMeta{}, ErrArtifactDuplicate
 		}
 		return ObjectMeta{}, err
@@ -382,13 +398,13 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request, 
 
 // CommittedCallbackPayload is constructed strictly from committed DB terminal state + event cursor (Tasks 26, 109).
 type CommittedCallbackPayload struct {
-	TaskID          string           `json:"taskId"`
-	Status          string           `json:"status"`
-	TerminalReason  string           `json:"terminalReason,omitempty"`
-	EventCursor     int64            `json:"eventCursor"`
-	Artifacts       []map[string]any `json:"artifacts"`
-	PushedBranch    bool             `json:"pushedBranch"`
-	AutoMerged      bool             `json:"autoMerged"`
+	TaskID         string           `json:"taskId"`
+	Status         string           `json:"status"`
+	TerminalReason string           `json:"terminalReason,omitempty"`
+	EventCursor    int64            `json:"eventCursor"`
+	Artifacts      []map[string]any `json:"artifacts"`
+	PushedBranch   bool             `json:"pushedBranch"`
+	AutoMerged     bool             `json:"autoMerged"`
 }
 
 // BuildCommittedCallbackPayload reads ONLY committed DB rows for a terminal task (Task 109).

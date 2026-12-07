@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"log/slog"
 	"math"
 	"net/http"
 	"sort"
@@ -68,6 +69,10 @@ func (s *Server) handleGetNorthStarMetrics(w http.ResponseWriter, r *http.Reques
 
 	startStr := windowStart.Format(time.RFC3339Nano)
 	endStr := windowEnd.Format(time.RFC3339Nano)
+	queryFailed := func(metric string, err error) {
+		slog.ErrorContext(ctx, "north star metric query failed", "metric", metric, "err", err)
+		writeError(w, "internal_error", "Query failed for "+metric, nil)
+	}
 
 	// Task 38: North Star = distinct succeeded tasks accepted within [windowStart, windowEnd).
 	var acceptedCount int
@@ -81,24 +86,33 @@ func (s *Server) handleGetNorthStarMetrics(w http.ResponseWriter, r *http.Reques
 		   AND r.at >= ? AND r.at < ?`,
 		startStr, endStr,
 	).Scan(&acceptedCount); err != nil {
-		writeError(w, contract.CodeInvalidRequest, "North star query failed", nil)
+		queryFailed("weeklyAcceptedTasks", err)
 		return
 	}
 
 	// Task 141: Guardrails 1-7 over tasks in the window.
 	acceptedInWindow := map[string]bool{}
-	if aRows, err := s.db.QueryContext(
+	aRows, err := s.db.QueryContext(
 		ctx,
 		`SELECT DISTINCT task_id FROM task_reviews WHERE decision = 'accepted' AND at >= ? AND at < ?`,
 		startStr, endStr,
-	); err == nil {
-		for aRows.Next() {
-			var tid string
-			if err := aRows.Scan(&tid); err == nil {
-				acceptedInWindow[tid] = true
-			}
+	)
+	if err != nil {
+		queryFailed("firstUsableP95Ms", err)
+		return
+	}
+	for aRows.Next() {
+		var tid string
+		if err := aRows.Scan(&tid); err != nil {
+			aRows.Close()
+			queryFailed("firstUsableP95Ms", err)
+			return
 		}
-		aRows.Close()
+		acceptedInWindow[tid] = true
+	}
+	if err := aRows.Err(); err != nil {
+		queryFailed("firstUsableP95Ms", err)
+		return
 	}
 
 	rows, err := s.db.QueryContext(
@@ -109,29 +123,29 @@ func (s *Server) handleGetNorthStarMetrics(w http.ResponseWriter, r *http.Reques
 		startStr, endStr,
 	)
 	if err != nil {
-		writeError(w, contract.CodeInvalidRequest, "Guardrail task query failed", nil)
+		queryFailed("sampleCount/successRate/queueP95Ms/firstUsableP95Ms", err)
 		return
 	}
 
 	var (
-		totalTasks       int
-		terminalTasks    int
-		succeededTasks   int
-		queueWaitsMs     []int64
-		firstUsableMs    []int64
-		windowTaskIDs    []string
+		totalTasks     int
+		terminalTasks  int
+		succeededTasks int
+		queueWaitsMs   []int64
+		firstUsableMs  []int64
 	)
 
 	for rows.Next() {
 		var (
-			id, status, createdAt        string
-			queuedAt, startedAt, finAt   sql.NullString
+			id, status, createdAt      string
+			queuedAt, startedAt, finAt sql.NullString
 		)
 		if err := rows.Scan(&id, &status, &createdAt, &queuedAt, &startedAt, &finAt); err != nil {
-			continue
+			rows.Close()
+			queryFailed("sampleCount/successRate/queueP95Ms/firstUsableP95Ms", err)
+			return
 		}
 		totalTasks++
-		windowTaskIDs = append(windowTaskIDs, id)
 		switch contract.TaskStatus(status) {
 		case contract.TaskStatusSucceeded:
 			terminalTasks++
@@ -153,11 +167,14 @@ func (s *Server) handleGetNorthStarMetrics(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		queryFailed("sampleCount/successRate/queueP95Ms/firstUsableP95Ms", err)
+		return
+	}
 
 	// Guardrail 2: Human intervention rate (tasks with non-cancel commands or approval_requested).
 	var intervenedTasks int
-	_ = s.db.QueryRowContext(
+	if err := s.db.QueryRowContext(
 		ctx,
 		`SELECT COUNT(DISTINCT task_id) FROM (
 			SELECT c.task_id FROM commands c
@@ -169,34 +186,46 @@ func (s *Server) handleGetNorthStarMetrics(w http.ResponseWriter, r *http.Reques
 			WHERE t.created_at >= ? AND t.created_at < ? AND e.type = 'approval_requested'
 		)`,
 		startStr, endStr, startStr, endStr,
-	).Scan(&intervenedTasks)
+	).Scan(&intervenedTasks); err != nil {
+		queryFailed("humanInterventionRate", err)
+		return
+	}
 
 	// Guardrail 3: False completion rate (succeeded tasks rejected in review / reviewed succeeded tasks).
 	var reviewedSucceeded, rejectedSucceeded int
-	_ = s.db.QueryRowContext(
+	if err := s.db.QueryRowContext(
 		ctx,
 		`SELECT COUNT(DISTINCT t.id)
 		 FROM tasks t
 		 INNER JOIN task_reviews r ON r.task_id = t.id
 		 WHERE t.status = 'succeeded' AND r.at >= ? AND r.at < ?`,
 		startStr, endStr,
-	).Scan(&reviewedSucceeded)
-	_ = s.db.QueryRowContext(
+	).Scan(&reviewedSucceeded); err != nil {
+		queryFailed("falseCompletionRate", err)
+		return
+	}
+	if err := s.db.QueryRowContext(
 		ctx,
 		`SELECT COUNT(DISTINCT t.id)
 		 FROM tasks t
 		 INNER JOIN task_reviews r ON r.task_id = t.id
 		 WHERE t.status = 'succeeded' AND r.decision = 'rejected' AND r.at >= ? AND r.at < ?`,
 		startStr, endStr,
-	).Scan(&rejectedSucceeded)
+	).Scan(&rejectedSucceeded); err != nil {
+		queryFailed("falseCompletionRate", err)
+		return
+	}
 
 	// Guardrail 7: Cross-project denial rate from audit_log.
 	var deniedAudits, totalCrossChecks int
-	_ = s.db.QueryRowContext(
+	if err := s.db.QueryRowContext(
 		ctx,
 		`SELECT COUNT(*) FROM audit_log WHERE at >= ? AND at < ? AND outcome = 'denied'`,
 		startStr, endStr,
-	).Scan(&deniedAudits)
+	).Scan(&deniedAudits); err != nil {
+		queryFailed("crossProjectDenialRate", err)
+		return
+	}
 	totalCrossChecks = deniedAudits
 
 	rate := func(num, den int) float64 {
@@ -216,7 +245,6 @@ func (s *Server) handleGetNorthStarMetrics(w http.ResponseWriter, r *http.Reques
 		recoveryDrillPassRate = *s.opts.RecoveryDrillPassRate
 	}
 
-	_ = windowTaskIDs
 	writeJSON(w, http.StatusOK, map[string]any{
 		"metric":              "weekly_accepted_tasks",
 		"weeklyAcceptedTasks": acceptedCount,
@@ -226,12 +254,12 @@ func (s *Server) handleGetNorthStarMetrics(w http.ResponseWriter, r *http.Reques
 		},
 		"sampleCount": totalTasks,
 		"guardrails": map[string]any{
-			"successRate":           rate(succeededTasks, terminalTasks),
-			"humanInterventionRate": rate(intervenedTasks, totalTasks),
-			"falseCompletionRate":   rate(rejectedSucceeded, reviewedSucceeded),
-			"queueP95Ms":            percentile95(queueWaitsMs),
-			"firstUsableP95Ms":      percentile95(firstUsableMs),
-			"recoveryDrillPassRate": recoveryDrillPassRate,
+			"successRate":            rate(succeededTasks, terminalTasks),
+			"humanInterventionRate":  rate(intervenedTasks, totalTasks),
+			"falseCompletionRate":    rate(rejectedSucceeded, reviewedSucceeded),
+			"queueP95Ms":             percentile95(queueWaitsMs),
+			"firstUsableP95Ms":       percentile95(firstUsableMs),
+			"recoveryDrillPassRate":  recoveryDrillPassRate,
 			"crossProjectDenialRate": crossDenialRate,
 		},
 		"deferredGuardrails": []string{"guardrail_8"},

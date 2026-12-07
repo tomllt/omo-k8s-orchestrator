@@ -323,16 +323,28 @@ func (s *Server) handlePostCommand(w http.ResponseWriter, r *http.Request, calle
 			if s.broker != nil {
 				s.broker.Notify(taskID)
 			}
-			if s.opts.CancelDispatcher != nil {
-				_ = s.opts.CancelDispatcher(r.Context(), taskID, activeAtt.String, cmdID)
-			}
-			writeJSON(w, http.StatusAccepted, CommandReceipt{
+			receipt := CommandReceipt{
 				CommandID:  cmdID,
 				TaskID:     taskID,
 				Type:       "cancel",
 				State:      "recorded",
 				TaskStatus: "cancel_requested",
-			})
+			}
+			if s.opts.CancelDispatcher != nil {
+				if dispatchErr := s.opts.CancelDispatcher(r.Context(), taskID, activeAtt.String, cmdID); dispatchErr != nil {
+					// The task transition is already committed. Record uncertain delivery even
+					// when cancellation of the HTTP request caused the dispatch failure.
+					ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+					defer cancel()
+					if err := advanceCommandState(ctx, s.db, s.broker, cmdID, "unknown", dispatchErr.Error(), true); err != nil {
+						writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+						return
+					}
+					receipt.State = "unknown"
+					receipt.RejectReason = dispatchErr.Error()
+				}
+			}
+			writeJSON(w, http.StatusAccepted, receipt)
 			return
 		}
 	}
@@ -425,20 +437,29 @@ func (s *Server) handleGetCommand(w http.ResponseWriter, r *http.Request, caller
 // AdvanceCommandState advances a command along one of the 5 signed edges and emits the matching
 // frozen event in the same transaction (Tasks 24, 179, 188).
 func AdvanceCommandState(ctx context.Context, db *sql.DB, broker *events.Broker, cmdID, toState, rejectReason string) error {
+	return advanceCommandState(ctx, db, broker, cmdID, toState, rejectReason, false)
+}
+
+func advanceCommandState(ctx context.Context, db *sql.DB, broker *events.Broker, cmdID, toState, rejectReason string, cancelDispatchFailed bool) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	var taskID, curState string
+	var taskID, curState, commandType string
 	var attID sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT task_id, attempt_id, state FROM commands WHERE id = ?`, cmdID).
-		Scan(&taskID, &attID, &curState); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT task_id, attempt_id, state, type FROM commands WHERE id = ?`, cmdID).
+		Scan(&taskID, &attID, &curState, &commandType); err != nil {
 		return err
 	}
 
 	evType, ok := signedCommandEdges[curState][toState]
+	// A cancel dispatch failure is uncertain before worker acceptance, not
+	// evidence of acceptance or application. Do not change the normal edges.
+	if cancelDispatchFailed && commandType == "cancel" && curState == "recorded" && toState == "unknown" {
+		evType, ok = contract.EventCommandUnknown, true
+	}
 	if !ok {
 		return fmt.Errorf("%w: %s -> %s", ErrIllegalCommandEdge, curState, toState)
 	}

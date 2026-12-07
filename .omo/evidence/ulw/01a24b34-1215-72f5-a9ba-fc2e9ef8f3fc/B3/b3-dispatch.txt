@@ -1,0 +1,6 @@
+== task status after dispatch
+{"limit":20,"page":1,"tasks":[{"id":"tsk_1796627399507458000","status":"queued","category":"bugfix","version":0,"queuedDeadline":"2026-12-07T07:39:59.506948Z"}],"total":1}
+
+== pod create body (hardened fields)
+POST /api/v1/namespaces/omo-system/pods
+{"apiVersion":"v1","kind":"Pod","metadata":{"name":"omo-w-att-init-tsk-1796627399507458000-70ddf9f896e64a92","labels":{"app.kubernetes.io/name":"omo-worker","omo.dev/attempt-id":"att_init_tsk_1796627399507458000","omo.dev/fence":"1","omo.dev/task-id":"tsk_1796627399507458000"}},"spec":{"automountServiceAccountToken":false,"securityContext":{"runAsNonRoot":true,"readOnlyRootFilesystem":true},"containers":[{"name":"worker","image":"omo-worker:default","env":[{"name":"OMO_ATTEMPT_ID","value":"att_init_tsk_1796627399507458000"},{"name":"OMO_TASK_ID","value":"tsk_1796627399507458000"},{"name":"SENPI_RPC_REQUIRE_TOKEN","value":"1"}],"volumeMounts":[{"name":"leaf-identity","mountPath":"/var/run/omo/leaf-identity","readOnly":true}]}],"volumes":[{"name":"leaf-identity","secret":{"secretName":"omo-leaf-att-init-tsk-1796627399507458000"}}]}}

@@ -1,0 +1,11 @@
+== restart: auto-migration skipped, readyz
+readyz=200
+== POST /api/v1/auth/login (correct password)
+status=200 token_prefix=eyJhbGciOiJI...
+== GET /api/v1/projects with the issued JWT (B2 not wired yet: expect 401)
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 06:35:33 GMT
+Content-Length: 124
+
+{"error":{"code":"unauthenticated","message":"Authentication required","details":{},"requestId":"req_1796625333398987100"}}

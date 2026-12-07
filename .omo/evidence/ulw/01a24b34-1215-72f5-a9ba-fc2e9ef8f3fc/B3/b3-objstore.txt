@@ -1,0 +1,7 @@
+== artefact download through the wired S3 store (presigned URL comes from the fake S3)
+{"artifactId":"art_probe","expiresAt":"2026-12-07T07:19:19Z","url":"http://127.0.0.1:18091/artifacts/tsk_b3/att_b3/patch?X-Amz-Algorithm=AWS4-HMAC-SHA256\u0026X-Amz-Credential=testkey%2F20261207%2Fus-east-1%2Fs3%2Faws4_request\u0026X-Amz-Date=20261207T071419Z\u0026X-Amz-Expires=300\u0026X-Amz-SignedHeaders=host\u0026X-Amz-Signature=c627537abb4dfb7fac30b31492311f2df3f2470e955c2f14aa6ad4b2594cd5dd"}
+
+== s3 requests logged by the fake S3
+PUT /artifacts/tsk_b3/att_b3/patch auth=AWS4-HMAC-SHA256 Credential=testkey/20261207/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-meta-sha256, Signature=210cc7a503374e53844900b149c3f1e0d2e24c0592d71546c790ee2baf3635ca
+HEAD /artifacts/tsk_b3/att_b3/patch auth=AWS4-HMAC-SHA256 Credential=testkey/20261207/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=c5f8540048bc91d5966f5c8b7328e5ad4c3350f881c144c29abe58976a6892dd
+HEAD /artifacts/tsk_b3/att_b3/patch auth=AWS4-HMAC-SHA256 Credential=testkey/20261207/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=57878333e1ff43219fd1b810d3f5a92deede145a8a1911da831f6aa458057d33

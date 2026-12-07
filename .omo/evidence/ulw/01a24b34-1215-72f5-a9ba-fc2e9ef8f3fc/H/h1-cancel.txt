@@ -1,0 +1,5 @@
+== before cancel: event-count/status = 4 queued 
+== cancel response: {"commandId":"cmd_1796632396789710400","taskId":"tsk_1796627399507458000","type":"cancel","state":"completed","taskStatus":"cancelled","terminalReason":"cancelled"}
+
+status=200
+== after cancel: event-count/status/command-count = 5 cancelled 1 

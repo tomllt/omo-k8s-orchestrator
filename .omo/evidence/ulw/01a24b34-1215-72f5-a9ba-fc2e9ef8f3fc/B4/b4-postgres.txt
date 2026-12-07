@@ -1,0 +1,14 @@
+== postgres: readyz and table count after AUTO_MIGRATE
+readyz=200
+tables=15
+== postgres: login through pgcompat (rewritten ? placeholders)
+login=200
+== postgres: GET /api/v1/projects with JWT
+{"projects":[{"id":"proj_pg","name":"PG Project","org":"omo","trustDomain":"example.test","status":"active","maxConcurrency":2,"version":0,"runningCount":0}]}
+
+== postgres: GET /api/v1/auth/me
+{"email":"admin@example.test","isPlatformAdmin":false,"role":"member","userId":"usr_admin"}
+
+== postgres: rows visible in the container
+usr_admin|admin@example.test|active
+proj_pg|PG Project

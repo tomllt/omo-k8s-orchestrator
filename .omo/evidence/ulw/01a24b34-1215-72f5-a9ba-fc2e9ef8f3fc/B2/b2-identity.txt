@@ -1,0 +1,32 @@
+== GET /api/v1/projects with JWT
+HTTP/1.1 200 OK
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 06:42:20 GMT
+Content-Length: 159
+
+{"projects":[{"id":"proj_1","name":"Project One","org":"omo","trustDomain":"example.test","status":"active","maxConcurrency":2,"version":0,"runningCount":0}]}
+
+== GET /api/v1/auth/me with JWT
+HTTP/1.1 200 OK
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 06:42:20 GMT
+Content-Length: 92
+
+{"email":"admin@example.test","isPlatformAdmin":false,"role":"member","userId":"usr_admin"}
+
+== GET /api/v1/tasks/tsk_evidence/stream with JWT (3s window)
+id: 1
+event: task_queued
+data: {"v":1,"taskId":"tsk_evidence","attemptId":null,"cursor":1,"type":"task_queued","at":"2026-12-07T00:00:00Z","payload":{"queueReason":"capacity"}}
+
+
+== GET /internal/readyz with X-Worker-Token
+HTTP/1.1 200 OK
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 06:42:23 GMT
+Content-Length: 41
+
+{"role":"controlplane","status":"ready"}
+
+== POST /internal/attempts/att_1/observations with wrong token
+status=401

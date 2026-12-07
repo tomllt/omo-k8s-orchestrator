@@ -1,0 +1,4 @@
+worker pending=0 rejected=0
+sse frames matching the two observations: 2
+id: 5 | event: tool_started | data: {"v":1,"taskId":"tsk_1796627471673361400","attemptId":"att_init_tsk_1796627471673361400","cursor":5,"type":"tool_started","at":"2026-12-07T08:02:53.615693Z","payload":{"deliveryId":"att_init_tsk_1796627471673361400:1","phase":"running","summary":"run the unit tests","tool":"bash"}}
+id: 6 | event: tool_finished | data: {"v":1,"taskId":"tsk_1796627471673361400","attemptId":"att_init_tsk_1796627471673361400","cursor":6,"type":"tool_finished","at":"2026-12-07T08:02:53.7961138Z","payload":{"deliveryId":"att_init_tsk_1796627471673361400:2","durationMs":1234,"phase":"running","summary":"unit tests passed","tool":"bash"}}

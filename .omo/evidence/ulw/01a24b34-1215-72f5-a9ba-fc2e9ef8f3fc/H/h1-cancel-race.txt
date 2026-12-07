@@ -1,0 +1,5 @@
+== before cancel: events=3 status=queued version=0 commands=0
+== cancel under the race: {"error":{"code":"state_conflict","message":"Task version changed: cancel was issued against stale version 0","details":{"expectedVersion":0},"requestId":"req_1796632434385625400"}}
+ status=409
+== after: events=3 status=queued version=0 commands=0
+trigger disarmed

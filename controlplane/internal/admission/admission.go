@@ -120,15 +120,40 @@ func EvaluateAndReserve(ctx context.Context, db *sql.DB, taskID, repoURL string)
 		return Decision{Admitted: false, QueueReason: ReasonProjectConcurrency}, nil
 	}
 
-	// 2. Check repo write lock (Task 153).
+	// 2. Acquire the single-writer repo lock (Task 153). The partial unique index
+	//    repo_locks_single_unreleased_idx (project_id, repo_url) WHERE released_at IS NULL
+	//    is the arbiter, so the conflict target must name that index: a concurrent
+	//    admission that commits between our read and this INSERT would otherwise
+	//    surface as a UNIQUE constraint error instead of a queue decision (H6).
+	//    0 rows inserted means another task holds the unreleased lock.
 	if repoURL != "" {
-		var holder string
-		err := tx.QueryRowContext(
+		res, err := tx.ExecContext(
 			ctx,
-			`SELECT task_id FROM repo_locks WHERE project_id = ? AND repo_url = ? AND released_at IS NULL AND task_id <> ?`,
-			projectID, repoURL, taskID,
-		).Scan(&holder)
-		if err == nil {
+			`INSERT INTO repo_locks (project_id, repo_url, task_id, acquired_at, released_at)
+			 VALUES (?, ?, ?, ?, NULL)
+			 ON CONFLICT (project_id, repo_url) WHERE released_at IS NULL DO NOTHING`,
+			projectID, repoURL, taskID, time.Now().UTC().Format(time.RFC3339Nano),
+		)
+		if err != nil {
+			return Decision{}, fmt.Errorf("admission: acquire repo lock: %w", err)
+		}
+		inserted, err := res.RowsAffected()
+		if err != nil {
+			return Decision{}, fmt.Errorf("admission: acquire repo lock: rows affected: %w", err)
+		}
+		if inserted == 0 {
+			var holder string
+			err := tx.QueryRowContext(
+				ctx,
+				`SELECT task_id FROM repo_locks WHERE project_id = ? AND repo_url = ? AND released_at IS NULL AND task_id <> ?`,
+				projectID, repoURL, taskID,
+			).Scan(&holder)
+			if errors.Is(err, sql.ErrNoRows) {
+				return Decision{}, fmt.Errorf("admission: repo lock %s/%s conflicted without an unreleased holder", projectID, repoURL)
+			}
+			if err != nil {
+				return Decision{}, fmt.Errorf("admission: read repo lock holder: %w", err)
+			}
 			if err := recordQueueReasonIfChanged(ctx, tx, taskID, prevReason.String, ReasonRepoWriteLock, holder); err != nil {
 				return Decision{}, err
 			}
@@ -136,20 +161,6 @@ func EvaluateAndReserve(ctx context.Context, db *sql.DB, taskID, repoURL string)
 				return Decision{}, err
 			}
 			return Decision{Admitted: false, QueueReason: ReasonRepoWriteLock, HolderTaskID: holder}, nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return Decision{}, fmt.Errorf("admission: check repo lock: %w", err)
-		}
-
-		// Acquire single-writer repo lock idempotently.
-		if _, err := tx.ExecContext(
-			ctx,
-			`INSERT INTO repo_locks (project_id, repo_url, task_id, acquired_at, released_at)
-			 VALUES (?, ?, ?, ?, NULL)
-			 ON CONFLICT (project_id, repo_url, task_id) DO UPDATE SET released_at = NULL`,
-			projectID, repoURL, taskID, time.Now().UTC().Format(time.RFC3339Nano),
-		); err != nil {
-			return Decision{}, fmt.Errorf("admission: acquire repo lock: %w", err)
 		}
 	}
 

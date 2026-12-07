@@ -75,6 +75,11 @@ func sanitizeDNSLabel(s string) string {
 	return res
 }
 
+// LeafIdentitySecretName is shared by the volume and attempt cleanup.
+func LeafIdentitySecretName(attemptID string) string {
+	return "omo-leaf-" + sanitizeDNSLabel(attemptID)
+}
+
 // BuildHardenedPodSpec builds the FR-19 hardened Worker Pod spec:
 //   - automountServiceAccountToken = false
 //   - runAsNonRoot = true
@@ -107,6 +112,6 @@ func BuildHardenedPodSpec(in PodSpecInput) PodSpec {
 		Env:                          env,
 		WorkerTokenSecret:            in.WorkerTokenSecret,
 		LeafIdentityMountPath:        "/var/run/omo/leaf-identity",
-		LeafIdentitySecretName:       fmt.Sprintf("omo-leaf-%s", sanitizeDNSLabel(in.AttemptID)),
+		LeafIdentitySecretName:       LeafIdentitySecretName(in.AttemptID),
 	}
 }

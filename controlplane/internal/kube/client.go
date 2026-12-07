@@ -1,5 +1,5 @@
 // Package kube implements a minimal Kubernetes API server client for the
-// dispatcher's Pod create/get/delete needs, using net/http only (no
+// dispatcher's Pod and Secret lifecycle needs, using net/http only (no
 // client-go, no new Go dependencies).
 package kube
 
@@ -99,14 +99,18 @@ func joinHostPort(host, port string) string {
 	return host + ":" + port
 }
 
-// Client talks to the Kubernetes API server for Pod lifecycle calls. It
-// implements dispatch.PodClient.
+// Client talks to the Kubernetes API server for Pod and Secret lifecycle calls.
 type Client struct {
 	http      *http.Client
 	apiServer *url.URL
 	token     string
 	namespace string
 }
+
+var (
+	_ dispatch.PodClient    = (*Client)(nil)
+	_ dispatch.SecretClient = (*Client)(nil)
+)
 
 // New builds a Client from Config. The underlying *http.Client uses the CA
 // bundle from CAFile when given and a 10s per-request timeout.
@@ -153,23 +157,31 @@ func (c *Client) CreatePod(ctx context.Context, spec dispatch.PodSpec) (dispatch
 		Spec: podSpecBody{
 			AutomountServiceAccountToken: spec.AutomountServiceAccountToken,
 			SecurityContext: &podSecurityContext{
-				RunAsNonRoot:           boolPtr(spec.RunAsNonRoot),
-				ReadOnlyRootFilesystem: boolPtr(spec.ReadOnlyRootFilesystem),
+				RunAsNonRoot: boolPtr(spec.RunAsNonRoot),
 			},
 			Containers: []containerBody{{
-				Name:  "worker",
-				Image: spec.Image,
-				Env:   envVarBodies(spec),
-				VolumeMounts: []volumeMountBody{{
-					Name:      "leaf-identity",
-					MountPath: spec.LeafIdentityMountPath,
-					ReadOnly:  true,
-				}},
+				Name:            "worker",
+				Image:           spec.Image,
+				Env:             envVarBodies(spec),
+				SecurityContext: &containerSecurityContext{ReadOnlyRootFilesystem: boolPtr(spec.ReadOnlyRootFilesystem), AllowPrivilegeEscalation: boolPtr(false)},
+				VolumeMounts: []volumeMountBody{
+					{
+						Name:      "leaf-identity",
+						MountPath: spec.LeafIdentityMountPath,
+						ReadOnly:  true,
+					},
+					{Name: "workspace", MountPath: "/workspace"},
+					{Name: "tmp", MountPath: "/tmp"},
+				},
 			}},
-			Volumes: []volumeBody{{
-				Name:   "leaf-identity",
-				Secret: &secretVolumeSource{SecretName: spec.LeafIdentitySecretName},
-			}},
+			Volumes: []volumeBody{
+				{
+					Name:   "leaf-identity",
+					Secret: &secretVolumeSource{SecretName: spec.LeafIdentitySecretName},
+				},
+				{Name: "workspace", EmptyDir: &emptyDirVolumeSource{}},
+				{Name: "tmp", EmptyDir: &emptyDirVolumeSource{}},
+			},
 		},
 	}
 	var created podBody
@@ -195,21 +207,99 @@ func (c *Client) GetPod(ctx context.Context, name string) (dispatch.PodRecord, b
 }
 
 // DeletePodByUID deletes a Pod with a UID precondition so a same-named
-// replacement is never touched. A 404 (object already gone) is not an error.
+// replacement is never touched, then deletes its attempt Secret.
 func (c *Client) DeletePodByUID(ctx context.Context, name, uid string) error {
+	pod, _, err := c.GetPod(ctx, name)
+	if err != nil {
+		return err
+	}
+	if pod.UID == uid && pod.AttemptID != "" {
+		return c.DeleteAttemptPodByUID(ctx, pod)
+	}
+	return c.deleteByUID(ctx, c.podsURL(name), uid)
+}
+
+// DeleteAttemptPodByUID keeps the known attempt identity so callers can retry
+// Secret cleanup even after the Pod is gone.
+func (c *Client) DeleteAttemptPodByUID(ctx context.Context, pod dispatch.PodRecord) error {
+	if err := c.deleteByUID(ctx, c.podsURL(pod.Name), pod.UID); err != nil {
+		return err
+	}
+	return c.DeleteSecret(ctx, dispatch.LeafIdentitySecretName(pod.AttemptID), pod.AttemptID)
+}
+
+// CreateSecret creates an opaque Secret or reports that a reusable one already
+// belongs to the same attempt. A name collision alone is not ownership proof.
+func (c *Client) CreateSecret(ctx context.Context, name, attemptID string, data map[string][]byte) error {
+	body := secretBody{
+		APIVersion: "v1",
+		Kind:       "Secret",
+		Metadata:   objectMeta{Name: name, Labels: map[string]string{"omo.dev/attempt-id": attemptID}},
+		Type:       "Opaque",
+		Data:       data,
+	}
+	err := c.do(ctx, http.MethodPost, c.secretsURL(""), body, nil)
+	if !hasStatus(err, http.StatusConflict) {
+		return err
+	}
+	existing, err := c.getAttemptSecret(ctx, name, attemptID)
+	if err != nil {
+		return err
+	}
+	if len(existing.Data) != len(data) {
+		return fmt.Errorf("kube: unexpected data fields on existing secret %s", name)
+	}
+	for key := range data {
+		if len(existing.Data[key]) == 0 {
+			return fmt.Errorf("kube: existing secret %s is missing field %s", name, key)
+		}
+	}
+	return dispatch.ErrSecretAlreadyExists
+}
+
+// DeleteSecret deletes only a Secret owned by the given attempt.
+func (c *Client) DeleteSecret(ctx context.Context, name, attemptID string) error {
+	existing, err := c.getAttemptSecret(ctx, name, attemptID)
+	if hasStatus(err, http.StatusNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return c.deleteByUID(ctx, c.secretsURL(name), existing.Metadata.UID)
+}
+
+func (c *Client) getAttemptSecret(ctx context.Context, name, attemptID string) (secretBody, error) {
+	var secret secretBody
+	if err := c.do(ctx, http.MethodGet, c.secretsURL(name), nil, &secret); err != nil {
+		return secretBody{}, err
+	}
+	if secret.Metadata.Labels["omo.dev/attempt-id"] != attemptID {
+		return secretBody{}, fmt.Errorf("kube: secret %s does not belong to attempt %s", name, attemptID)
+	}
+	return secret, nil
+}
+
+func (c *Client) deleteByUID(ctx context.Context, resourceURL, uid string) error {
 	opts := deleteOptionsBody{
 		APIVersion:    "v1",
 		Kind:          "DeleteOptions",
 		Preconditions: &preconditionsBody{UID: uid},
 	}
-	err := c.do(ctx, http.MethodDelete, c.podsURL(name), opts, nil)
-	if err == nil {
-		return nil
-	}
-	if apiErr := (*apiError)(nil); errors.As(err, &apiErr) && apiErr.code == http.StatusNotFound {
+	err := c.do(ctx, http.MethodDelete, resourceURL, opts, nil)
+	if hasStatus(err, http.StatusNotFound) {
 		return nil // object is already gone
 	}
 	return err
+}
+
+func (c *Client) secretsURL(name string) string {
+	u := *c.apiServer
+	u.Path = fmt.Sprintf("/api/v1/namespaces/%s/secrets", c.namespace)
+	if name != "" {
+		u.Path += "/" + name
+	}
+	return u.String()
 }
 
 func (c *Client) podsURL(name string) string {
@@ -263,6 +353,11 @@ type apiError struct {
 	code    int
 	reason  string
 	message string
+}
+
+func hasStatus(err error, code int) bool {
+	var status *apiError
+	return errors.As(err, &status) && status.code == code
 }
 
 func newAPIError(resp *http.Response) *apiError {
@@ -328,6 +423,14 @@ func envVarBodies(spec dispatch.PodSpec) []envVarBody {
 
 // Wire shapes mirroring the corev1 JSON the API server accepts.
 
+type secretBody struct {
+	APIVersion string            `json:"apiVersion"`
+	Kind       string            `json:"kind"`
+	Metadata   objectMeta        `json:"metadata"`
+	Type       string            `json:"type"`
+	Data       map[string][]byte `json:"data"`
+}
+
 type podBody struct {
 	APIVersion string      `json:"apiVersion"`
 	Kind       string      `json:"kind"`
@@ -349,15 +452,20 @@ type podSpecBody struct {
 }
 
 type podSecurityContext struct {
-	RunAsNonRoot           *bool `json:"runAsNonRoot,omitempty"`
-	ReadOnlyRootFilesystem *bool `json:"readOnlyRootFilesystem,omitempty"`
+	RunAsNonRoot *bool `json:"runAsNonRoot,omitempty"`
+}
+
+type containerSecurityContext struct {
+	ReadOnlyRootFilesystem   *bool `json:"readOnlyRootFilesystem,omitempty"`
+	AllowPrivilegeEscalation *bool `json:"allowPrivilegeEscalation,omitempty"`
 }
 
 type containerBody struct {
-	Name         string            `json:"name"`
-	Image        string            `json:"image"`
-	Env          []envVarBody      `json:"env,omitempty"`
-	VolumeMounts []volumeMountBody `json:"volumeMounts,omitempty"`
+	Name            string                    `json:"name"`
+	Image           string                    `json:"image"`
+	Env             []envVarBody              `json:"env,omitempty"`
+	SecurityContext *containerSecurityContext `json:"securityContext,omitempty"`
+	VolumeMounts    []volumeMountBody         `json:"volumeMounts,omitempty"`
 }
 
 type envVarBody struct {
@@ -382,9 +490,12 @@ type volumeMountBody struct {
 }
 
 type volumeBody struct {
-	Name   string              `json:"name"`
-	Secret *secretVolumeSource `json:"secret,omitempty"`
+	Name     string                `json:"name"`
+	Secret   *secretVolumeSource   `json:"secret,omitempty"`
+	EmptyDir *emptyDirVolumeSource `json:"emptyDir,omitempty"`
 }
+
+type emptyDirVolumeSource struct{}
 
 type secretVolumeSource struct {
 	SecretName string `json:"secretName"`

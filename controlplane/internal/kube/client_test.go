@@ -183,14 +183,21 @@ func TestCreatePodSendsHardenedSpecAndReturnsUID(t *testing.T) {
 	if sec == nil || sec["runAsNonRoot"] != true {
 		t.Fatalf("securityContext.runAsNonRoot = %v, want true", sec)
 	}
-	if sec == nil || sec["readOnlyRootFilesystem"] != true {
-		t.Fatalf("securityContext.readOnlyRootFilesystem = %v, want true", sec)
+	if sec == nil || sec["readOnlyRootFilesystem"] != nil {
+		t.Fatalf("pod securityContext.readOnlyRootFilesystem must be absent (pod-level does not exist), got %v", sec)
 	}
 	containers, _ := spec["containers"].([]any)
 	if len(containers) != 1 {
 		t.Fatalf("containers = %v, want one", containers)
 	}
 	c := containers[0].(map[string]any)
+	csec, _ := c["securityContext"].(map[string]any)
+	if csec == nil || csec["readOnlyRootFilesystem"] != true {
+		t.Fatalf("container securityContext.readOnlyRootFilesystem = %v, want true", csec)
+	}
+	if csec["allowPrivilegeEscalation"] != false {
+		t.Fatalf("container allowPrivilegeEscalation = %v, want false", csec["allowPrivilegeEscalation"])
+	}
 	if c["name"] != "worker" || c["image"] != "omo/worker:dev" {
 		t.Fatalf("container = %v", c)
 	}
@@ -211,6 +218,39 @@ func TestCreatePodSendsHardenedSpecAndReturnsUID(t *testing.T) {
 	v := volumes[0].(map[string]any)
 	if v["name"] != "leaf-identity" || v["secret"].(map[string]any)["secretName"] != "omo-leaf-att-1" {
 		t.Fatalf("volumes = %v", volumes)
+	}
+
+	// The hardened Pod runs with readOnlyRootFilesystem, so the two directories
+	// the worker writes at startup must be backed by writable emptyDir mounts.
+	writable := map[string]string{"workspace": "/workspace", "tmp": "/tmp"}
+	for _, raw := range mounts {
+		m := raw.(map[string]any)
+		name, _ := m["name"].(string)
+		wantPath, ok := writable[name]
+		if !ok {
+			continue
+		}
+		if m["mountPath"] != wantPath {
+			t.Fatalf("mount %s path = %v, want %s", name, m["mountPath"], wantPath)
+		}
+		if m["readOnly"] == true {
+			t.Fatalf("mount %s must be writable", name)
+		}
+		delete(writable, name)
+	}
+	if len(writable) != 0 {
+		t.Fatalf("missing writable mounts: %v (volumeMounts = %v)", writable, mounts)
+	}
+	for _, raw := range volumes {
+		v := raw.(map[string]any)
+		name, _ := v["name"].(string)
+		if name != "workspace" && name != "tmp" {
+			continue
+		}
+		if v["emptyDir"] == nil {
+			t.Fatalf("volume %s must be an emptyDir, got %v", name, v)
+		}
+		delete(writable, name)
 	}
 }
 

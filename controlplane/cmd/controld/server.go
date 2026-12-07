@@ -17,6 +17,7 @@ import (
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/credstore"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/dispatch"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events"
+	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/reconcile"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/sse"
 )
 
@@ -189,13 +190,21 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 		return nil, nil, err
 	}
 	store := newObjectStore()
-	dispatcher := dispatch.NewDispatcher(cfg.db, broker, pods,
+	dispatchOpts := []dispatch.Option{
 		dispatch.WithControlPlaneURL(envOr("CONTROL_PLANE_URL", "http://omo-controlplane.omo-system.svc")),
 		dispatch.WithWorkerTokenSecret(&dispatch.SecretKeyRef{
 			SecretName: envOr("WORKER_TOKEN_SECRET_NAME", "omo-controlplane-secrets"),
 			SecretKey:  envOr("WORKER_TOKEN_SECRET_KEY", "worker-api-token"),
 		}),
-	)
+	}
+	if secrets, ok := pods.(dispatch.SecretClient); ok {
+		issuer, err := reconcile.NewLeafIssuer()
+		if err != nil {
+			return nil, nil, fmt.Errorf("initialize worker leaf issuer: %w", err)
+		}
+		dispatchOpts = append(dispatchOpts, dispatch.WithLeafIdentity(secrets, dispatchLeafIssuer{issuer}))
+	}
+	dispatcher := dispatch.NewDispatcher(cfg.db, broker, pods, dispatchOpts...)
 	authSvc, err := authz.NewService(cfg.db, authz.Config{SigningSecret: cfg.jwtSecret, RequireSecret: cfg.production})
 	if err != nil {
 		return nil, nil, err
@@ -242,6 +251,16 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 
 	stop := startBackgroundLoops(cfg.db)
 	return mux, stop, nil
+}
+
+type dispatchLeafIssuer struct{ issuer *reconcile.LeafIssuer }
+
+func (i dispatchLeafIssuer) Issue(attemptID string, fence int64) (dispatch.LeafMaterial, error) {
+	bundle, err := i.issuer.IssueUnbound(attemptID, fence)
+	if err != nil {
+		return dispatch.LeafMaterial{}, err
+	}
+	return dispatch.LeafMaterial{CertPEM: bundle.CertPEM, LeafKeyPEM: bundle.LeafKeyPEM, TrustCAPEM: bundle.TrustCAPEM}, nil
 }
 
 // dispatchTaskFromStorage is the ServerOptions.DispatchTask hook: the launch

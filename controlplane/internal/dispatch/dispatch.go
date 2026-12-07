@@ -21,6 +21,8 @@ var (
 	// ErrPodAlreadyExists is returned by PodClient.CreatePod when a Pod with the
 	// deterministic attempt name already exists in the cluster.
 	ErrPodAlreadyExists = errors.New("dispatch: pod already exists")
+	// ErrSecretAlreadyExists indicates a reusable Secret owned by this attempt.
+	ErrSecretAlreadyExists = errors.New("dispatch: attempt secret already exists")
 	// ErrDispatchRevoked is returned when cancellation committed before send.
 	ErrDispatchRevoked = errors.New("dispatch: launch revoked before create send")
 	// ErrStateConflict is returned by RevokeQueuedDispatch when the task left
@@ -45,6 +47,22 @@ type PodClient interface {
 	DeletePodByUID(ctx context.Context, name, uid string) error
 }
 
+// SecretClient manages attempt-owned Secrets in the Pod client's namespace.
+type SecretClient interface {
+	CreateSecret(ctx context.Context, name, attemptID string, data map[string][]byte) error
+	DeleteSecret(ctx context.Context, name, attemptID string) error
+}
+
+// LeafMaterial contains only the certificate, its private key, and public CA trust.
+type LeafMaterial struct {
+	CertPEM, LeafKeyPEM, TrustCAPEM string
+}
+
+// LeafIssuer issues an attempt identity before Kubernetes assigns the Pod UID.
+type LeafIssuer interface {
+	Issue(attemptID string, fence int64) (LeafMaterial, error)
+}
+
 // LaunchIntent is persisted in attempts.launch_intent BEFORE any CreatePod call (Task 12).
 type LaunchIntent struct {
 	AttemptID    string  `json:"attemptId"`
@@ -62,6 +80,8 @@ type Dispatcher struct {
 	db      *sql.DB
 	broker  *events.Broker
 	pods    PodClient
+	secrets SecretClient
+	issuer  LeafIssuer
 	claimed map[string]bool // tracks late/revoked UIDs claimed once (Task 171)
 
 	controlPlaneURL   string        // exposed to Workers as CONTROL_PLANE_URL when set
@@ -70,6 +90,14 @@ type Dispatcher struct {
 
 // Option configures a Dispatcher in NewDispatcher.
 type Option func(*Dispatcher)
+
+// WithLeafIdentity configures Secret provisioning for Kubernetes dispatch.
+func WithLeafIdentity(secrets SecretClient, issuer LeafIssuer) Option {
+	return func(d *Dispatcher) {
+		d.secrets = secrets
+		d.issuer = issuer
+	}
+}
 
 // WithControlPlaneURL sets the control-plane URL Workers report observations
 // to. Empty (the default) emits no CONTROL_PLANE_URL env.
@@ -325,6 +353,21 @@ func (d *Dispatcher) SendCreateOrRecover(ctx context.Context, taskID, attemptID 
 		WorkerTokenSecret: d.workerTokenSecret,
 	})
 
+	if d.secrets != nil {
+		leaf, err := d.issuer.Issue(attemptID, fence)
+		if err != nil {
+			return PodRecord{}, fmt.Errorf("dispatch: issue leaf identity for attempt %s: %w", attemptID, err)
+		}
+		err = d.secrets.CreateSecret(ctx, spec.LeafIdentitySecretName, attemptID, map[string][]byte{
+			"leaf.crt": []byte(leaf.CertPEM),
+			"leaf.key": []byte(leaf.LeafKeyPEM),
+			"ca.crt":   []byte(leaf.TrustCAPEM),
+		})
+		if err != nil && !errors.Is(err, ErrSecretAlreadyExists) {
+			return PodRecord{}, fmt.Errorf("dispatch: create leaf identity secret %s: %w", spec.LeafIdentitySecretName, err)
+		}
+	}
+
 	rec, err := d.pods.CreatePod(ctx, spec)
 	if errors.Is(err, ErrPodAlreadyExists) {
 		// Task 78: AlreadyExists is NOT ownership proof on its own; verify labels!
@@ -379,8 +422,26 @@ func (d *Dispatcher) CleanupLatePod(ctx context.Context, pod PodRecord) (bool, e
 	if d.claimed[pod.UID] {
 		return false, nil // already claimed once
 	}
-	if err := d.pods.DeletePodByUID(ctx, pod.Name, pod.UID); err != nil {
-		return false, err
+	if pod.AttemptID == "" {
+		pod.AttemptID = pod.Labels["omo.dev/attempt-id"]
+	}
+	// Keep the attempt ID across retries even if the first call deleted the
+	// Pod but could not delete its Secret.
+	if deleter, ok := d.pods.(interface {
+		DeleteAttemptPodByUID(context.Context, PodRecord) error
+	}); ok && pod.AttemptID != "" {
+		if err := deleter.DeleteAttemptPodByUID(ctx, pod); err != nil {
+			return false, err
+		}
+	} else {
+		if err := d.pods.DeletePodByUID(ctx, pod.Name, pod.UID); err != nil {
+			return false, err
+		}
+		if d.secrets != nil && pod.AttemptID != "" {
+			if err := d.secrets.DeleteSecret(ctx, LeafIdentitySecretName(pod.AttemptID), pod.AttemptID); err != nil {
+				return false, err
+			}
+		}
 	}
 	d.claimed[pod.UID] = true
 	return true, nil

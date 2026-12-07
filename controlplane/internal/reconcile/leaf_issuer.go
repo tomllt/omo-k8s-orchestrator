@@ -17,14 +17,14 @@ import (
 // LeafBundle is the material mounted into a Worker Pod.
 // It contains ONLY the attempt-scoped leaf cert/key and CA trust cert—never the CA private key.
 type LeafBundle struct {
-	AttemptID    string
-	Fence        int64
-	PodUID       string
-	Serial       string
-	CertPEM      string
-	LeafKeyPEM   string
-	TrustCAPEM   string
-	ExpiresAt    time.Time
+	AttemptID  string
+	Fence      int64
+	PodUID     string
+	Serial     string
+	CertPEM    string
+	LeafKeyPEM string
+	TrustCAPEM string
+	ExpiresAt  time.Time
 }
 
 // LeafIssuer is an in-process test CA that issues, renews, and revokes short-lived
@@ -83,6 +83,23 @@ func (i *LeafIssuer) CAPrivateKeyPEM() string {
 
 // Issue mints a short-lived leaf certificate bound to (attemptID, fence, podUID).
 func (i *LeafIssuer) Issue(attemptID string, fence int64, podUID string, ttl time.Duration) (LeafBundle, error) {
+	b, err := i.issue(attemptID, fence, podUID, ttl)
+	if err != nil {
+		return LeafBundle{}, err
+	}
+	i.mu.Lock()
+	i.active[attemptID] = b
+	i.mu.Unlock()
+	return b, nil
+}
+
+// IssueUnbound mints the initial dispatch leaf before a Pod UID exists.
+// It is not retained for renewal: the attempt Secret owns this material.
+func (i *LeafIssuer) IssueUnbound(attemptID string, fence int64) (LeafBundle, error) {
+	return i.issue(attemptID, fence, "", 0)
+}
+
+func (i *LeafIssuer) issue(attemptID string, fence int64, podUID string, ttl time.Duration) (LeafBundle, error) {
 	if ttl <= 0 {
 		ttl = 15 * time.Minute
 	}
@@ -116,7 +133,7 @@ func (i *LeafIssuer) Issue(attemptID string, fence int64, podUID string, ttl tim
 		return LeafBundle{}, err
 	}
 
-	b := LeafBundle{
+	return LeafBundle{
 		AttemptID:  attemptID,
 		Fence:      fence,
 		PodUID:     podUID,
@@ -125,12 +142,7 @@ func (i *LeafIssuer) Issue(attemptID string, fence int64, podUID string, ttl tim
 		LeafKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: leafKeyDER})),
 		TrustCAPEM: i.caPEM,
 		ExpiresAt:  exp,
-	}
-
-	i.mu.Lock()
-	i.active[attemptID] = b
-	i.mu.Unlock()
-	return b, nil
+	}, nil
 }
 
 // Renew issues a fresh leaf certificate with a new serial for the same (attempt, fence, uid).

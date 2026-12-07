@@ -223,22 +223,34 @@ export class SenpiDaemonBridge {
   async ensureAndConnect(): Promise<void> {
     mkdirSync(join(this.cfg.agentDir, "rpc"), { recursive: true, mode: 0o700 })
     const cliPath = join(this.cfg.senpiPackageDir, "dist/bundle/cli.js")
-    const res = spawnSync(process.execPath, [cliPath, "host", "ensure", "--json", "--socket", this.cfg.socketPath], {
-      env: this.env,
-      encoding: "utf8",
-      timeout: this.cfg.ensureTimeoutMs ?? 180_000,
-    })
-    if (res.status !== 0) {
-      const detail = res.signal
-        ? `killed by ${res.signal} before the ${this.cfg.ensureTimeoutMs ?? 180_000}ms bound elapsed (an enclosing timeout may have fired first)`
-        : res.stderr || res.stdout
-      throw new Error(`senpi host ensure failed (exit=${res.status}): ${detail}`)
+    const ensure = (): { pid?: number } => {
+      const res = spawnSync(process.execPath, [cliPath, "host", "ensure", "--json", "--socket", this.cfg.socketPath], {
+        env: this.env,
+        encoding: "utf8",
+        timeout: this.cfg.ensureTimeoutMs ?? 180_000,
+      })
+      if (res.status !== 0) {
+        const detail = res.signal
+          ? `killed by ${res.signal} before the ${this.cfg.ensureTimeoutMs ?? 180_000}ms bound elapsed (an enclosing timeout may have fired first)`
+          : res.stderr || res.stdout
+        throw new Error(`senpi host ensure failed (exit=${res.status}): ${detail}`)
+      }
+      return JSON.parse(res.stdout) as { pid?: number }
     }
-    const parsed = JSON.parse(res.stdout) as { pid?: number }
-    this.daemonPid = parsed.pid ?? null
+    this.daemonPid = ensure().pid ?? null
 
     const connectClient = await loadConnectRpcClientSocket(this.cfg.senpiPackageDir)
-    const socket = await connectClient(this.cfg.socketPath, { keyRoot: this.cfg.agentDir })
+    let socket: Socket
+    try {
+      socket = await connectClient(this.cfg.socketPath, { keyRoot: this.cfg.agentDir })
+    } catch (cause) {
+      // A cold host can publish its endpoint before its per-attempt key record is
+      // readable; re-ensuring makes the record visible and the second connect
+      // succeeds. Any other failure is rethrown unchanged.
+      if (!String(cause).includes("host_identity_unproven")) throw cause
+      this.daemonPid = ensure().pid ?? null
+      socket = await connectClient(this.cfg.socketPath, { keyRoot: this.cfg.agentDir })
+    }
     this.socket = socket
 
     socket.on("data", (chunk: Buffer) => {

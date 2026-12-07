@@ -94,6 +94,9 @@ func TestStartConfigFromEnvProductionRequiresPostgres(t *testing.T) {
 
 	t.Run("production accepts postgres schemes without dialing", func(t *testing.T) {
 		t.Setenv("ENVIRONMENT", "production")
+		// Production also requires a signing secret; supply one so this case
+		// stays about the database scheme, not the JWT gate.
+		t.Setenv("CONTROL_PLANE_JWT_SECRET", "postgres-scheme-case-signing-secret-0123456789")
 		// Port 1 on loopback refuses connections, so an eager dial would fail
 		// here; construction must stay lazy for /readyz to own reachability.
 		for _, dsn := range []string{

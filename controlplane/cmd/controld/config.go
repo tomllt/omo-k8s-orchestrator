@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/authz"
 )
 
 // errDatabaseURLUnset is the startup gate for the one configuration value the
@@ -18,6 +20,13 @@ var errDatabaseURLUnset = errors.New("DATABASE_URL is unset or blank; set DATABA
 // errDatabaseURLUnset so an operator can tell a missing value from a scheme
 // this environment forbids.
 var errProductionRequiresPostgres = errors.New("ENVIRONMENT=production requires a postgres:// or postgresql:// DATABASE_URL")
+
+// errProductionRequiresJWTSecret is the production startup gate for the JWT
+// signing key: production may not run on the development fallback published
+// in the authz source, so the secret must come from the environment and be
+// long enough to resist brute force. It names the variable so an operator
+// can fix the deployment without reading source.
+var errProductionRequiresJWTSecret = fmt.Errorf("ENVIRONMENT=production requires CONTROL_PLANE_JWT_SECRET of at least %d bytes", authz.MinSigningSecretBytes)
 
 // defaultMigrationsFile is the authoritative SQLite DDL applied when
 // AUTO_MIGRATE=1 names no MIGRATIONS_FILE.
@@ -40,6 +49,8 @@ type startConfig struct {
 	closeFn        func() error
 	migrationsFile string
 	workerToken    string
+	jwtSecret      []byte
+	production     bool
 }
 
 // AUTO_MIGRATE=1 names the DDL to apply: MIGRATIONS_FILE wins, then the
@@ -55,19 +66,32 @@ func autoMigrationsFile(driver string) string {
 	return envOr("MIGRATIONS_FILE", defaultMigrationsFile)
 }
 
+// isProduction reports whether ENVIRONMENT names the production environment;
+// the comparison is case-insensitive and ignores surrounding whitespace so
+// an exported `ENVIRONMENT=Production` cannot dodge the production gates.
+func isProduction(environment string) bool {
+	return strings.EqualFold(strings.TrimSpace(environment), "production")
+}
+
 // startConfigFromEnv builds the startup configuration. A missing, empty or
 // whitespace-only DATABASE_URL returns a nil config and errDatabaseURLUnset;
 // in production a non-Postgres scheme returns a nil config and
-// errProductionRequiresPostgres. Any other present URL is handed to the scheme
-// dispatch unchanged, so a well-formed but unreachable database still starts
-// and reports 503 from /readyz; only a scheme this build cannot open at all
-// is a startup error.
+// errProductionRequiresPostgres, and an absent or too-short
+// CONTROL_PLANE_JWT_SECRET returns a nil config and errProductionRequiresJWTSecret.
+// Any other present URL is handed to the scheme dispatch unchanged, so a
+// well-formed but unreachable database still starts and reports 503 from
+// /readyz; only a scheme this build cannot open at all is a startup error.
 func startConfigFromEnv() (*startConfig, error) {
 	dsn := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if dsn == "" {
 		return nil, errDatabaseURLUnset
 	}
-	if err := validateProductionDatabaseURL(os.Getenv("ENVIRONMENT"), dsn); err != nil {
+	production := isProduction(os.Getenv("ENVIRONMENT"))
+	if err := validateProductionDatabaseURL(production, dsn); err != nil {
+		return nil, err
+	}
+	jwtSecret := strings.TrimSpace(os.Getenv("CONTROL_PLANE_JWT_SECRET"))
+	if err := validateProductionJWTSecret(production, jwtSecret); err != nil {
 		return nil, err
 	}
 
@@ -83,16 +107,36 @@ func startConfigFromEnv() (*startConfig, error) {
 		closeFn:        db.close,
 		migrationsFile: autoMigrationsFile(db.driver),
 		workerToken:    os.Getenv("WORKER_API_TOKEN"),
+		jwtSecret:      []byte(jwtSecret),
+		production:     production,
 	}, nil
 }
 
+// validateProductionJWTSecret enforces the production signing-key rule: when
+// ENVIRONMENT is production, CONTROL_PLANE_JWT_SECRET must hold at least
+// authz.MinSigningSecretBytes. Every other environment returns nil, and the
+// secret (possibly empty) is passed through so authz applies its own
+// development fallback.
+func validateProductionJWTSecret(production bool, secret string) error {
+	if !production {
+		return nil
+	}
+	if secret == "" {
+		return fmt.Errorf("%w: variable is unset or blank", errProductionRequiresJWTSecret)
+	}
+	if len(secret) < authz.MinSigningSecretBytes {
+		return fmt.Errorf("%w; got %d bytes", errProductionRequiresJWTSecret, len(secret))
+	}
+	return nil
+}
+
 // validateProductionDatabaseURL enforces the production-only Postgres rule:
-// when ENVIRONMENT is production, the DATABASE_URL scheme must be postgres://
-// or postgresql://. The scheme is parsed, never dialed, so an unreachable
+// in production the DATABASE_URL scheme must be postgres:// or
+// postgresql://. The scheme is parsed, never dialed, so an unreachable
 // database still starts and reports 503 from /readyz. Every other environment
 // returns nil and keeps the existing scheme dispatch.
-func validateProductionDatabaseURL(environment, dsn string) error {
-	if !strings.EqualFold(strings.TrimSpace(environment), "production") {
+func validateProductionDatabaseURL(production bool, dsn string) error {
+	if !production {
 		return nil
 	}
 	scheme, _, err := databaseScheme(dsn)

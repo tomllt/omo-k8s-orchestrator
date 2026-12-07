@@ -187,7 +187,13 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 			SecretKey:  envOr("WORKER_TOKEN_SECRET_KEY", "worker-api-token"),
 		}),
 	)
-	authSvc := authz.NewService(cfg.db, authz.Config{})
+	authSvc, err := authz.NewService(cfg.db, authz.Config{SigningSecret: cfg.jwtSecret, RequireSecret: cfg.production})
+	if err != nil {
+		return nil, nil, err
+	}
+	if !cfg.production && len(cfg.jwtSecret) == 0 {
+		slog.Warn("CONTROL_PLANE_JWT_SECRET is unset; signing with the development secret (refused under ENVIRONMENT=production)")
+	}
 	apiSrv := api.NewServer(cfg.db, broker, api.ServerOptions{
 		ObjectStore:  store,
 		DispatchTask: dispatchTaskFromStorage(dispatcher),

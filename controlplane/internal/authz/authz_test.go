@@ -76,7 +76,10 @@ func TestPasswordHashedArgon2id(t *testing.T) {
 func TestLoginIssuesShortLivedJWT(t *testing.T) {
 	db := seedAuthDB(t)
 	_ = authz.CreateUser(context.Background(), db.Handle, "u132", "u132@example.test", "pass132")
-	svc := authz.NewService(db.Handle, authz.Config{AccessTTL: 10 * time.Minute})
+	svc, err := authz.NewService(db.Handle, authz.Config{AccessTTL: 10 * time.Minute})
+	if err != nil {
+		t.Fatalf("NewService() error = %v, want nil", err)
+	}
 	mux := svc.ServeAuthMux(nil)
 
 	rrBadPass := doAuthReq(mux, http.MethodPost, "/api/v1/auth/login", "", map[string]string{"email": "u132@example.test", "password": "wrong"})
@@ -112,7 +115,10 @@ func TestLoginIssuesShortLivedJWT(t *testing.T) {
 func TestRefreshRotation(t *testing.T) {
 	db := seedAuthDB(t)
 	_ = authz.CreateUser(context.Background(), db.Handle, "u133", "u133@example.test", "pass133")
-	svc := authz.NewService(db.Handle, authz.Config{})
+	svc, err := authz.NewService(db.Handle, authz.Config{})
+	if err != nil {
+		t.Fatalf("NewService() error = %v, want nil", err)
+	}
 	mux := svc.ServeAuthMux(nil)
 
 	rrLogin := doAuthReq(mux, http.MethodPost, "/api/v1/auth/login", "", map[string]string{"email": "u133@example.test", "password": "pass133"})
@@ -134,7 +140,10 @@ func TestRefreshRotation(t *testing.T) {
 func TestLogoutRevokes(t *testing.T) {
 	db := seedAuthDB(t)
 	_ = authz.CreateUser(context.Background(), db.Handle, "u180", "u180@example.test", "pass180")
-	svc := authz.NewService(db.Handle, authz.Config{})
+	svc, err := authz.NewService(db.Handle, authz.Config{})
+	if err != nil {
+		t.Fatalf("NewService() error = %v, want nil", err)
+	}
 	mux := svc.ServeAuthMux(nil)
 
 	rrLogin := doAuthReq(mux, http.MethodPost, "/api/v1/auth/login", "", map[string]string{"email": "u180@example.test", "password": "pass180"})
@@ -155,7 +164,10 @@ func TestLogoutRevokes(t *testing.T) {
 func TestMe(t *testing.T) {
 	db := seedAuthDB(t)
 	_ = authz.CreateUser(context.Background(), db.Handle, "u181", "u181@example.test", "pass181")
-	svc := authz.NewService(db.Handle, authz.Config{PlatformAdminIDs: map[string]bool{"u181": true}})
+	svc, err := authz.NewService(db.Handle, authz.Config{PlatformAdminIDs: map[string]bool{"u181": true}})
+	if err != nil {
+		t.Fatalf("NewService() error = %v, want nil", err)
+	}
 	mux := svc.ServeAuthMux(nil)
 
 	rrLogin := doAuthReq(mux, http.MethodPost, "/api/v1/auth/login", "", map[string]string{"email": "u181@example.test", "password": "pass181"})
@@ -179,7 +191,10 @@ func TestMe(t *testing.T) {
 func TestMiddlewareRejects(t *testing.T) {
 	db := seedAuthDB(t)
 	_ = authz.CreateUser(context.Background(), db.Handle, "u134", "u134@example.test", "pass134")
-	svc := authz.NewService(db.Handle, authz.Config{})
+	svc, err := authz.NewService(db.Handle, authz.Config{})
+	if err != nil {
+		t.Fatalf("NewService() error = %v, want nil", err)
+	}
 	protected := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		actor, _ := authz.ActorFrom(r.Context())
 		w.WriteHeader(http.StatusOK)
@@ -216,7 +231,10 @@ func TestMiddlewareRejects(t *testing.T) {
 func TestLoginRateLimit(t *testing.T) {
 	db := seedAuthDB(t)
 	_ = authz.CreateUser(context.Background(), db.Handle, "u135", "u135@example.test", "pass135")
-	svc := authz.NewService(db.Handle, authz.Config{MaxFailures: 3})
+	svc, err := authz.NewService(db.Handle, authz.Config{MaxFailures: 3})
+	if err != nil {
+		t.Fatalf("NewService() error = %v, want nil", err)
+	}
 	mux := svc.ServeAuthMux(nil)
 
 	for i := 0; i < 3; i++ {
@@ -244,7 +262,10 @@ func TestLoginRateLimit(t *testing.T) {
 func TestAuthErrorSemantics(t *testing.T) {
 	db := seedAuthDB(t)
 	_ = authz.CreateUser(context.Background(), db.Handle, "u136", "u136@example.test", "pass136")
-	svc := authz.NewService(db.Handle, authz.Config{})
+	svc, err := authz.NewService(db.Handle, authz.Config{})
+	if err != nil {
+		t.Fatalf("NewService() error = %v, want nil", err)
+	}
 	adminOnly := authz.RequireAdmin(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"secretCluster":"prod-1"}`))

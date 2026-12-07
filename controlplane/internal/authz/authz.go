@@ -24,15 +24,34 @@ import (
 )
 
 const (
-	argonMemory      uint32 = 16 * 1024 // 16 MiB (fast in unit tests while genuine Argon2id)
-	argonTime        uint32 = 1
-	argonThreads     uint8  = 2
-	argonKeyLen      uint32 = 32
-	defaultAccessTTL        = 15 * time.Minute
-	defaultIssuer           = "omo-controlplane"
-	defaultAudience         = "omo-api"
-	defaultClockSkew        = 30 * time.Second
+	argonMemory       uint32 = 16 * 1024 // 16 MiB (fast in unit tests while genuine Argon2id)
+	argonTime         uint32 = 1
+	argonThreads      uint8  = 2
+	argonKeyLen       uint32 = 32
+	defaultAccessTTL         = 15 * time.Minute
+	defaultRefreshTTL        = 30 * 24 * time.Hour
+	defaultIssuer            = "omo-controlplane"
+	defaultAudience          = "omo-api"
+	defaultClockSkew         = 30 * time.Second
+
+	// MinSigningSecretBytes is the shortest SigningSecret accepted when
+	// Config.RequireSecret is set. An HS256 key should be at least as long as
+	// the hash output (256 bits) so the signature cannot be brute-forced from
+	// a handful of candidate short secrets.
+	MinSigningSecretBytes = 32
 )
+
+// Signing-secret startup gates. They are sentinel values so callers can tell
+// a missing secret from a weak one with errors.Is.
+var (
+	ErrSigningSecretRequired = errors.New("authz: SigningSecret is required when RequireSecret is set")
+	ErrSigningSecretTooShort = fmt.Errorf("authz: SigningSecret must be at least %d bytes when RequireSecret is set", MinSigningSecretBytes)
+)
+
+// devSigningSecret is the fallback used when RequireSecret is unset and no
+// SigningSecret is given. It is published in this source, so it only ever
+// signs development and test tokens; production refuses to start on it.
+const devSigningSecret = "omo-dev-signing-secret-32-bytes!!"
 
 type actorCtxKey struct{}
 
@@ -43,6 +62,7 @@ type Actor struct {
 	Role            string
 	IsPlatformAdmin bool
 	JTI             string
+	SID             string
 }
 
 // WithActor attaches Actor to ctx.
@@ -129,16 +149,10 @@ type Claims struct {
 	Iss   string `json:"iss"`
 	Aud   string `json:"aud"`
 	JTI   string `json:"jti"`
+	SID   string `json:"sid,omitempty"`
 	IAT   int64  `json:"iat"`
 	NBF   int64  `json:"nbf"`
 	EXP   int64  `json:"exp"`
-}
-
-type refreshRecord struct {
-	UserID          string
-	Email           string
-	IsPlatformAdmin bool
-	Used            bool
 }
 
 type failBucket struct {
@@ -150,21 +164,28 @@ type failBucket struct {
 // Config configures the AuthZ service.
 type Config struct {
 	PlatformAdminIDs map[string]bool
+	// SigningSecret is the HS256 key. When RequireSecret is set it must be
+	// present and at least MinSigningSecretBytes long, or NewService fails.
 	SigningSecret []byte
+	RequireSecret bool
 	AccessTTL     time.Duration
-	Issuer        string
-	Audience      string
-	ClockSkew     time.Duration
-	MaxFailures   int
-	Now           func() time.Time
+	// RefreshTTL bounds the lifetime of a refresh token; zero or negative
+	// means 30 days.
+	RefreshTTL  time.Duration
+	Issuer      string
+	Audience    string
+	ClockSkew   time.Duration
+	MaxFailures int
+	Now         func() time.Time
 }
 
 // Service implements login, refresh rotation, logout revocation, /me, rate limiting, and JWT middleware.
 type Service struct {
-	db            *sql.DB
-	adminIDs      map[string]bool
+	db          *sql.DB
+	adminIDs    map[string]bool
 	secret      []byte
 	accessTTL   time.Duration
+	refreshTTL  time.Duration
 	issuer      string
 	audience    string
 	clockSkew   time.Duration
@@ -173,18 +194,32 @@ type Service struct {
 	dummyHash   string
 
 	mu          sync.Mutex
-	refreshes   map[string]*refreshRecord
-	revokedJTIs map[string]bool
+	revokedJTIs map[string]bool // Local access-token revocation; refresh state lives in users.
 	failLimits  map[string]*failBucket
 }
 
-// NewService creates an AuthZ Service.
-func NewService(db *sql.DB, cfg Config) *Service {
+// NewService creates an AuthZ Service. With Config.RequireSecret set it
+// returns ErrSigningSecretRequired for an absent secret and
+// ErrSigningSecretTooShort for one shorter than MinSigningSecretBytes; any
+// other environment (RequireSecret unset) falls back to the published
+// development secret so tests and local runs need no configuration.
+func NewService(db *sql.DB, cfg Config) (*Service, error) {
+	if cfg.RequireSecret {
+		if len(cfg.SigningSecret) == 0 {
+			return nil, ErrSigningSecretRequired
+		}
+		if len(cfg.SigningSecret) < MinSigningSecretBytes {
+			return nil, ErrSigningSecretTooShort
+		}
+	}
 	if len(cfg.SigningSecret) == 0 {
-		cfg.SigningSecret = []byte("omo-dev-signing-secret-32-bytes!!")
+		cfg.SigningSecret = []byte(devSigningSecret)
 	}
 	if cfg.AccessTTL <= 0 || cfg.AccessTTL > 30*time.Minute {
 		cfg.AccessTTL = defaultAccessTTL
+	}
+	if cfg.RefreshTTL <= 0 {
+		cfg.RefreshTTL = defaultRefreshTTL
 	}
 	if cfg.Issuer == "" {
 		cfg.Issuer = defaultIssuer
@@ -207,16 +242,16 @@ func NewService(db *sql.DB, cfg Config) *Service {
 		adminIDs:    cfg.PlatformAdminIDs,
 		secret:      cfg.SigningSecret,
 		accessTTL:   cfg.AccessTTL,
+		refreshTTL:  cfg.RefreshTTL,
 		issuer:      cfg.Issuer,
 		audience:    cfg.Audience,
 		clockSkew:   cfg.ClockSkew,
 		maxFailures: cfg.MaxFailures,
 		nowFn:       cfg.Now,
 		dummyHash:   dummy,
-		refreshes:   make(map[string]*refreshRecord),
 		revokedJTIs: make(map[string]bool),
 		failLimits:  make(map[string]*failBucket),
-	}
+	}, nil
 }
 
 func randomHex(n int) string {
@@ -300,8 +335,12 @@ func writeAuthError(w http.ResponseWriter, code contract.ErrorCode, msg string) 
 	})
 }
 
-func (s *Service) issueTokenPair(userID, email string, isAdmin bool) (accessToken string, refreshToken string, exp time.Time) {
-	now := s.nowFn()
+func hashRefreshToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Service) issueAccessToken(now time.Time, userID, email, sid string, isAdmin bool) (accessToken string, exp time.Time) {
 	exp = now.Add(s.accessTTL)
 	role := "member"
 	if isAdmin {
@@ -315,19 +354,27 @@ func (s *Service) issueTokenPair(userID, email string, isAdmin bool) (accessToke
 		Iss:   s.issuer,
 		Aud:   s.audience,
 		JTI:   jti,
+		SID:   sid,
 		IAT:   now.Unix(),
 		NBF:   now.Unix(),
 		EXP:   exp.Unix(),
 	})
-	refreshToken = "rft_" + randomHex(20)
-	s.mu.Lock()
-	s.refreshes[refreshToken] = &refreshRecord{
-		UserID:          userID,
-		Email:           email,
-		IsPlatformAdmin: isAdmin,
-	}
-	s.mu.Unlock()
-	return accessToken, refreshToken, exp
+	return accessToken, exp
+}
+
+// The token carries its session ID for binding and 256 random bits for secrecy.
+// Clients treat the whole value as opaque.
+func newRefreshToken(sid string) string {
+	return "rft_" + sid + "." + randomHex(32)
+}
+
+const clearRefreshSessionSQL = `
+	UPDATE users SET refresh_token_hash = NULL, refresh_token_sid = NULL,
+	       refresh_token_expires_at = NULL, refresh_token_rotated_at = NULL
+	WHERE id = ? AND refresh_token_sid = ?`
+
+func writeInternalError(w http.ResponseWriter, msg string) {
+	writeAuthError(w, "internal_error", msg)
 }
 
 func (s *Service) recordAuthFailureAudit(ctx context.Context, email, ip, reason string) {
@@ -411,7 +458,29 @@ func (s *Service) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	delete(s.failLimits, limitKey)
 	s.mu.Unlock()
 
-	access, refresh, exp := s.issueTokenPair(userID, email, isAdmin)
+	sid := "sid_" + randomHex(12)
+	refresh := newRefreshToken(sid)
+	now = s.nowFn().UTC()
+	err = s.db.QueryRowContext(r.Context(), `
+		UPDATE users SET refresh_token_hash = ?, refresh_token_sid = ?,
+		       refresh_token_expires_at = ?, refresh_token_rotated_at = ?
+		WHERE id = ? AND status = 'active' RETURNING id`,
+		hashRefreshToken(refresh), sid, now.Add(s.refreshTTL).Format(time.RFC3339Nano),
+		now.Format(time.RFC3339Nano), userID,
+	).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeAuthError(w, contract.CodeUnauthenticated, "Invalid email or password")
+		return
+	}
+	if err != nil {
+		writeInternalError(w, "Unable to persist session")
+		return
+	}
+	access, exp := s.issueAccessToken(now, userID, email, sid, isAdmin)
+	writeTokenPair(w, access, refresh, exp)
+}
+
+func writeTokenPair(w http.ResponseWriter, access, refresh string, exp time.Time) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -435,25 +504,61 @@ func (s *Service) HandleRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.mu.Lock()
-	rec, ok := s.refreshes[req.RefreshToken]
-	if !ok || rec.Used {
-		s.mu.Unlock()
+	invalid := func() {
 		writeAuthError(w, contract.CodeUnauthenticated, "Refresh token invalid or already used")
+	}
+	ctx := r.Context()
+	hash := hashRefreshToken(req.RefreshToken)
+	var userID, email string
+	var rowSID, expiresAt sql.NullString
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, refresh_token_sid, refresh_token_expires_at
+		FROM users WHERE refresh_token_hash = ? AND status = 'active'`, hash).
+		Scan(&userID, &rowSID, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		invalid()
 		return
 	}
-	rec.Used = true
-	userID, email, isAdmin := rec.UserID, rec.Email, rec.IsPlatformAdmin
-	s.mu.Unlock()
+	if err != nil {
+		writeInternalError(w, "Unable to read session")
+		return
+	}
+	prefix, _, ok := strings.Cut(req.RefreshToken, ".")
+	sid := rowSID.String
+	if !ok || sid == "" || prefix != "rft_"+sid {
+		invalid()
+		return
+	}
+	now := s.nowFn().UTC()
+	deadline, err := time.Parse(time.RFC3339Nano, expiresAt.String)
+	if err != nil || !now.Before(deadline) {
+		if _, err := s.db.ExecContext(ctx, clearRefreshSessionSQL+` AND refresh_token_hash = ?`, userID, sid, hash); err != nil {
+			writeInternalError(w, "Unable to clear expired session")
+			return
+		}
+		invalid()
+		return
+	}
 
-	access, nextRefresh, exp := s.issueTokenPair(userID, email, isAdmin)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"accessToken":  access,
-		"refreshToken": nextRefresh,
-		"expiresAt":    exp.Format(time.RFC3339),
-	})
+	// Replace the hash atomically so a concurrent refresh, logout, or new
+	// login cannot be overwritten. Rotation does not extend the deadline.
+	refresh := newRefreshToken(sid)
+	err = s.db.QueryRowContext(ctx, `
+		UPDATE users SET refresh_token_hash = ?, refresh_token_rotated_at = ?
+		WHERE id = ? AND refresh_token_sid = ? AND refresh_token_hash = ?
+		      AND status = 'active'
+		RETURNING email`, hashRefreshToken(refresh), now.Format(time.RFC3339Nano), userID, sid, hash).
+		Scan(&email)
+	if errors.Is(err, sql.ErrNoRows) {
+		invalid()
+		return
+	}
+	if err != nil {
+		writeInternalError(w, "Unable to rotate session")
+		return
+	}
+	access, exp := s.issueAccessToken(now, userID, email, sid, s.adminIDs[userID])
+	writeTokenPair(w, access, refresh, exp)
 }
 
 // HandleLogout serves POST /api/v1/auth/logout (Task 180).
@@ -466,6 +571,14 @@ func (s *Service) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeAuthError(w, contract.CodeUnauthenticated, "Authentication required")
 		return
+	}
+	// The refresh token outlives the access JWT, so the session is ended in
+	// the database. An older JWT cannot clear a newer login's session.
+	if actor.SID != "" {
+		if _, err := s.db.ExecContext(r.Context(), clearRefreshSessionSQL, actor.UserID, actor.SID); err != nil {
+			writeInternalError(w, "Unable to complete logout")
+			return
+		}
 	}
 	s.mu.Lock()
 	s.revokedJTIs[actor.JTI] = true
@@ -522,6 +635,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			Role:            claims.Role,
 			IsPlatformAdmin: claims.Role == "platform_admin",
 			JTI:             claims.JTI,
+			SID:             claims.SID,
 		}
 		next.ServeHTTP(w, r.WithContext(WithActor(r.Context(), actor)))
 	})

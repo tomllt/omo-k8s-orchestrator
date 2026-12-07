@@ -25,6 +25,7 @@ func newTestPlatform(t *testing.T) (*testdb.DB, *api.Server) {
 	}
 	srv := api.NewServer(db.Handle, events.NewBroker(), api.ServerOptions{
 		MaxActiveProjects: 2,
+		CredentialCipher:  newTestCredentialCipher(t),
 		BaseCommitResolver: func(_ context.Context, _ string, _ string, ref string) (string, error) {
 			if ref == "bad-commit" {
 				return "", api.ErrInvalidBaseCommit
@@ -81,9 +82,9 @@ func seedValidatedTemplate(t *testing.T, db *testdb.DB, projID, category, tplID,
 		"schemaVersion": 3,
 		"validated":     true,
 		"limits": map[string]any{
-			"runBudgetSec":   maxBudget,
-			"cpuMillicores":  2000,
-			"memoryMiB":      2048,
+			"runBudgetSec":  maxBudget,
+			"cpuMillicores": 2000,
+			"memoryMiB":     2048,
 		},
 		"tools": []string{"read", "edit", "bash"},
 	})

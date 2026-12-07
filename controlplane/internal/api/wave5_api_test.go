@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,8 +14,9 @@ import (
 	"time"
 
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract"
-	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb"
+	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/credstore"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events"
+	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb"
 )
 
 func setupWave5TestEnv(t *testing.T) (*testdb.DB, *Server) {
@@ -104,7 +106,12 @@ func setupWave5TestEnv(t *testing.T) (*testdb.DB, *Server) {
 		}
 	}
 
+	cipher, err := credstore.New(credstore.Config{Key: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 32))})
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := NewServer(database.Handle, events.NewBroker(), ServerOptions{
+		CredentialCipher:  cipher,
 		MaxActiveProjects: 5,
 		DefaultQueueTTL:   30 * time.Minute,
 		PlatformSettings: PlatformSettingsSummary{

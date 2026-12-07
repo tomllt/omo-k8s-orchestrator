@@ -14,6 +14,7 @@ import (
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/admission"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/authz"
+	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/credstore"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/dispatch"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events"
 	"github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/sse"
@@ -170,6 +171,14 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 	if cfg.db == nil {
 		return nil, nil, errNoDatabase
 	}
+	var credentialCipher api.CredentialCipher
+	if cipherCfg, ok := credstore.ConfigFromEnv(); ok {
+		c, err := credstore.New(cipherCfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		credentialCipher = c
+	}
 	if err := applyMigrations(cfg); err != nil {
 		return nil, nil, err
 	}
@@ -195,8 +204,9 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 		slog.Warn("CONTROL_PLANE_JWT_SECRET is unset; signing with the development secret (refused under ENVIRONMENT=production)")
 	}
 	apiSrv := api.NewServer(cfg.db, broker, api.ServerOptions{
-		ObjectStore:  store,
-		DispatchTask: dispatchTaskFromStorage(dispatcher),
+		ObjectStore:      store,
+		DispatchTask:     dispatchTaskFromStorage(dispatcher),
+		CredentialCipher: credentialCipher,
 		CancelDispatcher: func(ctx context.Context, taskID, attemptID, commandID string) error {
 			return dispatcher.RevokeQueuedDispatch(ctx, taskID, attemptID)
 		},

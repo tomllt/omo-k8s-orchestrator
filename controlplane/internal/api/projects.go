@@ -47,11 +47,19 @@ func CallerFrom(ctx context.Context) (Caller, bool) {
 // to a full commit SHA for a given project & repo.
 type BaseCommitResolver func(ctx context.Context, projectID, repoURL, ref string) (string, error)
 
+// CredentialCipher protects the plaintext accepted by the write-only credential endpoint.
+type CredentialCipher interface {
+	Encrypt(plaintext []byte) (string, error)
+	Decrypt(cipherRef string) ([]byte, error)
+}
+
 // ServerOptions configures the Wave 2 control-plane API server.
 type ServerOptions struct {
 	MaxActiveProjects  int
 	DefaultQueueTTL    time.Duration
 	BaseCommitResolver BaseCommitResolver
+	// CredentialCipher is required to write project credentials.
+	CredentialCipher CredentialCipher
 	// CallbackAllowlist maps projectID -> (callbackURL -> callbackTargetID).
 	CallbackAllowlist map[string]map[string]string
 	// ObjectStore backs artifact upload verification and presigned download (Wave 4).
@@ -317,10 +325,14 @@ func writeError(w http.ResponseWriter, code contract.ErrorCode, msg string, deta
 	if ok {
 		httpStatus = def.HTTP
 	}
+	writeErrorStatus(w, httpStatus, code, msg, details)
+}
+
+func writeErrorStatus(w http.ResponseWriter, status int, code contract.ErrorCode, msg string, details map[string]any) {
 	if details == nil {
 		details = map[string]any{}
 	}
-	writeJSON(w, httpStatus, contract.ApiErrorBody{
+	writeJSON(w, status, contract.ApiErrorBody{
 		Error: contract.ApiError{
 			Code:      code,
 			Message:   msg,
@@ -610,16 +622,27 @@ func (s *Server) handlePutCredentials(w http.ResponseWriter, r *http.Request, ca
 	}
 
 	var req struct {
-		Name      string `json:"name"`
-		CipherRef string `json:"cipherRef"`
+		Name   string `json:"name"`
+		Secret string `json:"cipherRef"` // Legacy request field; its value is plaintext.
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" || req.CipherRef == "" {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" || req.Secret == "" {
 		writeError(w, contract.CodeInvalidRequest, "name and cipherRef required", nil)
 		return
 	}
 
-	sum := sha256.Sum256([]byte(req.CipherRef))
-	fp := hex.EncodeToString(sum[:8])
+	if s.opts.CredentialCipher == nil {
+		writeErrorStatus(w, http.StatusServiceUnavailable, "credential_encryption_unavailable", "Credential encryption is not configured", nil)
+		return
+	}
+
+	plaintext := []byte(req.Secret)
+	sum := sha256.Sum256(plaintext)
+	cipherRef, err := s.opts.CredentialCipher.Encrypt(plaintext)
+	if err != nil {
+		writeErrorStatus(w, http.StatusInternalServerError, "credential_encryption_failed", "Failed to encrypt credential", nil)
+		return
+	}
+	fp := hex.EncodeToString(sum[:])
 	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
 
 	if _, err := s.db.ExecContext(
@@ -627,7 +650,7 @@ func (s *Server) handlePutCredentials(w http.ResponseWriter, r *http.Request, ca
 		`INSERT INTO project_credentials (project_id, name, cipher_ref, fingerprint, updated_at)
 		 VALUES (?, ?, ?, ?, ?)
 		 ON CONFLICT (project_id, name) DO UPDATE SET cipher_ref = excluded.cipher_ref, fingerprint = excluded.fingerprint, updated_at = excluded.updated_at`,
-		projectID, req.Name, req.CipherRef, fp, nowStr,
+		projectID, req.Name, cipherRef, fp, nowStr,
 	); err != nil {
 		writeError(w, contract.CodeInvalidRequest, "Failed to store credential", nil)
 		return

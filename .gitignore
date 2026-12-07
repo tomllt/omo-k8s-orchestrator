@@ -2,3 +2,4 @@ node_modules/
 *.sqlite
 .omo-tmp/
 controlplane/internal/.omo/
+.omo/tmp-*.db

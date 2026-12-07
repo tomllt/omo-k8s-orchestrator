@@ -1,0 +1,240 @@
+Task 4 - SQLite test database fixture, db-test script and schema parity
+=======================================================================
+Date: 2026-12-06
+Worktree: C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1
+Scope: SQLite-only per the scope cut. Postgres mode, the Postgres container
+path and cross-dialect parity are deferred to task 4b (see the end of this file).
+No commit or push was made.
+
+Toolchain observed
+------------------
+go version go1.27.1 windows/amd64
+bun 1.4.2
+modernc.org/sqlite v1.34.5 (pure-Go SQLite driver; no hosted database)
+controlplane/go.mod direct requirement: modernc.org/sqlite v1.34.5
+
+Delivered
+---------
+scripts/db-test.sh                  TEST_DATABASE_URL guard + bun probe launcher
+scripts/db-test.ts                  Bun SELECT 1 probe (sqlite: only)
+controlplane/internal/testdb/testdb.go
+                                    per-test temp SQLite file fixture, teardown,
+                                    ApplyMigrationsFile/SQL hook for task 3,
+                                    loud missing-env failure
+controlplane/internal/testdb/testdb_test.go
+                                    concurrency/isolation, missing-env,
+                                    SELECT 1 and teardown tests
+controlplane/internal/testdb/parity/parity.go
+                                    schema model, CompareSchemas (all diffs)
+controlplane/internal/testdb/parity/canonical.go
+                                    type/CHECK canonicalisation
+controlplane/internal/testdb/parity/checks.go
+                                    CHECK extraction from sqlite_master DDL
+controlplane/internal/testdb/parity/load_sqlite.go
+                                    SQLite introspection (tables, columns,
+                                    PK, FK, CHECK)
+controlplane/internal/testdb/parity_test.go
+                                    synthetic-schema parity proof and receipts
+
+The Postgres loader (load_postgres.go) and pgx dependency were removed from
+this task; `grep -rn pgx controlplane` returns no matches and go.mod has only
+modernc.org/sqlite as a direct dependency.
+
+Commands, exits and observed output
+-----------------------------------
+1) SQLite connectivity (SELECT 1)
+   $ TEST_DATABASE_URL=sqlite:.omo/evidence/omo-orchestration-platform-v1/task4-test.db \
+       bash scripts/db-test.sh
+   db-test: sqlite C:\Users\Administrator\workspaces\github-tomllt\omo-k8s-orchestrator-wt\platform-v1-wave1\.omo\evidence\omo-orchestration-platform-v1\task4-test.db: SELECT 1 -> 1
+   exit=0
+   (The probe created that SQLite file; it was removed after verification.)
+
+2) Unset TEST_DATABASE_URL
+   $ env -u TEST_DATABASE_URL bash scripts/db-test.sh
+   db-test: TEST_DATABASE_URL is unset or empty; set it to a sqlite: path
+   exit=2
+
+3) Empty TEST_DATABASE_URL
+   $ TEST_DATABASE_URL= bash scripts/db-test.sh
+   db-test: TEST_DATABASE_URL is unset or empty; set it to a sqlite: path
+   exit=2
+
+4) Postgres URL during this scope-cut task (no silent fallback)
+   $ TEST_DATABASE_URL='postgres://postgres:postgres@127.0.0.1:55432/omo_test?sslmode=disable' \
+       bash scripts/db-test.sh
+   db-test: TEST_DATABASE_URL must be a sqlite: path (got postgres:); Postgres support is deferred to task 4b
+   exit=1
+
+5) Fixture + parity suite
+   $ cd controlplane
+   $ TEST_DATABASE_URL=sqlite:../.omo/tmp-testdb go test ./internal/testdb/ -count=1 -v
+   exit=0
+   --- PASS: TestParitySyntheticSQLite (all subtests)
+   --- PASS: TestSelectOne
+   --- PASS: TestMissingEnvFailsLoudly (in process + subprocess)
+   --- PASS: TestConcurrentTestsGetDistinctFixtures
+   --- PASS: TestSQLiteFixtureRemovesFile
+   --- PASS: TestParseConfig
+   ok  github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb
+
+6) Whole control-plane module regression
+   $ TEST_DATABASE_URL=sqlite:../.omo/tmp-testdb go test ./... -count=1
+   ok  .../internal/api
+   ok  .../internal/contract
+   ok  .../internal/testdb
+   exit=0
+
+7) Static checks
+   $ go vet ./...
+   exit=0, no output
+   $ gofmt -l .
+   exit=0, no files listed
+
+Observed temp file names (SQLite fixture, one per test)
+-------------------------------------------------------
+Parity synthetic schemas (repo-root .omo directory because TEST_DATABASE_URL
+was sqlite:../.omo/tmp-testdb from controlplane):
+  ..\.omo\ttestparitysyntheticsqlite_33856_1.sqlite
+  ..\.omo\ttestparitysyntheticsqlite_33856_2.sqlite
+  ..\.omo\ttestparitysyntheticsqlite_one_column_type_change_is_re_33856_3.sqlite
+  ..\.omo\ttestparitysyntheticsqlite_one_nullability_change_is_re_33856_4.sqlite
+  ..\.omo\ttestparitysyntheticsqlite_one_check_change_is_reported_33856_5.sqlite
+  ..\.omo\ttestparitysyntheticsqlite_a_primary_key_column_declare_33856_6.sqlite
+  ..\.omo\ttestparitysyntheticsqlite_unnamed_and_column_level_che_33856_7.sqlite
+  ..\.omo\ttestparitysyntheticsqlite_primary_key_and_foreign_key__33856_8.sqlite
+  ..\.omo\ttestparitysyntheticsqlite_every_difference_is_reported_33856_9.sqlite
+
+Concurrent tests (four parallel subtests, four distinct files):
+  ..\.omo\ttestconcurrenttestsgetdistinctfixtures_parallel_worke_33856_10.sqlite
+  ..\.omo\ttestconcurrenttestsgetdistinctfixtures_parallel_worke_33856_11.sqlite
+  ..\.omo\ttestconcurrenttestsgetdistinctfixtures_parallel_worke_33856_12.sqlite
+  ..\.omo\ttestconcurrenttestsgetdistinctfixtures_parallel_worke_33856_13.sqlite
+
+Each name includes the sanitised test name, PID and a process-wide counter, so
+parallel tests cannot share a database file. Each test created a private
+only_here table and inserted a private row; the isolation assertions passed.
+
+Parity failure receipts (one altered column / one altered CHECK)
+-----------------------------------------------------------------
+Column drift:
+  table "widgets" column "qty" type: left="integer" right="text"
+
+CHECK drift (changing CHECK (qty >= 0) to CHECK (qty > 0)):
+  table "widgets" CHECK exists only on the right: qty>0
+  table "widgets" CHECK missing on the right: qty>=0
+
+The comparator also reported a nullability change, primary-key/foreign-key
+changes and three simultaneous differences in one comparison (column type +
+missing CHECK + extra CHECK), proving it does not stop at the first diff.
+
+Teardown receipts
+-----------------
+Fixture cleanup was asserted in the test, not assumed:
+  teardown verified: sqlite file removed: ..\.omo\ttestconcurrenttestsgetdistinctfixtures_parallel_worke_33856_10.sqlite
+  teardown verified: sqlite file removed: ..\.omo\ttestconcurrenttestsgetdistinctfixtures_parallel_worke_33856_11.sqlite
+  teardown verified: sqlite file removed: ..\.omo\ttestconcurrenttestsgetdistinctfixtures_parallel_worke_33856_12.sqlite
+  teardown verified: sqlite file removed: ..\.omo\ttestconcurrenttestsgetdistinctfixtures_parallel_worke_33856_13.sqlite
+
+The base file created by Open (../.omo/tmp-testdb) and the script probe file
+(task4-test.db) were removed after verification. A filesystem scan found no
+remaining *.sqlite files under .omo. The exploratory Postgres container started
+before the scope cut was stopped and removed:
+  $ docker stop omo-testdb-pg && docker rm omo-testdb-pg
+  exit=0
+  $ docker ps -a --filter name=omo-testdb-pg --format '{{.Names}}' | wc -l
+  0
+
+Unverified / deferred
+---------------------
+DEFERRED TO TASK 4b: Postgres container path and cross-dialect parity.
+- Postgres schema-per-test mode, the pinned Postgres container run and
+  Postgres/SQLite cross-dialect comparison are not implemented in this task.
+  A postgres:// TEST_DATABASE_URL is rejected loudly (exit 1) rather than
+  falling back to SQLite.
+- Task 3's real 15-table parity run is not exercised here because
+  db/migrations/0001_init.sql and db/migrations/sqlite/0001_init.sql do not
+  exist yet. The fixture exposes ApplyMigrationsFile/ApplyMigrationsSQL and
+  the parity package exposes Load + CompareSchemas for task 3 to use.
+- No commit or push was performed.
+
+Defect repair (gate-review D1 and D2)
+=====================================
+Date: 2026-12-06
+Scope: controlplane/internal/testdb/ only (parity/ included). No commit, no push.
+
+D1 - implicit REFERENCES is resolved to the parent primary key
+-------------------------------------------------------------
+Root cause: loadSQLiteForeignKeys appended one RefColumns entry per FK column,
+using "" when PRAGMA foreign_key_list reports no referenced column, so the
+documented post-pass (len(fk.RefColumns) == 0) could never run.
+
+Red, before the fix:
+  $ cd controlplane
+  $ TEST_DATABASE_URL=sqlite:<temp>/omo-task4-defect \
+      go test ./internal/testdb/ -count=1 -v \
+      -run 'TestParitySyntheticSQLite/implicit|TestOpenConfigErrorsNameTheActualProblem'
+  parity_test.go:117: implicit REFERENCES parents differs from REFERENCES parents(id):
+        - table "children" foreign key exists only on the right: parent_id->parents(id) ON UPDATE NO ACTION ON DELETE CASCADE
+        - table "children" foreign key missing on the right: parent_id->parents() ON UPDATE NO ACTION ON DELETE CASCADE
+  --- FAIL: TestParitySyntheticSQLite/implicit_reference_resolves_to_the_parent_primary_key
+
+Fix: append a RefColumns entry only when PRAGMA supplies a referenced column;
+the existing post-pass then fills it from the parent's primary key.
+
+New parity case (parity_test.go, "implicit reference resolves to the parent
+primary key"):
+  implicit  CREATE TABLE children (... REFERENCES parents ON DELETE CASCADE)
+  explicit  CREATE TABLE children (... REFERENCES parents(id) ON DELETE CASCADE)
+  different CREATE TABLE children (... REFERENCES parents(code) ON DELETE CASCADE)
+  implicit vs explicit -> 0 differences
+  implicit vs different -> exactly foreign_key_missing + foreign_key_extra
+
+Green, after the fix:
+  --- PASS: TestParitySyntheticSQLite/implicit_reference_resolves_to_the_parent_primary_key
+  implicit reference receipt (2 differences, against parents(code)):
+        - table "children" foreign key exists only on the right: parent_id->parents(code) ON UPDATE NO ACTION ON DELETE CASCADE
+        - table "children" foreign key missing on the right: parent_id->parents(id) ON UPDATE NO ACTION ON DELETE CASCADE
+
+D2 - only a missing/blank TEST_DATABASE_URL is a missing-env failure
+---------------------------------------------------------------------
+Root cause: Open (testdb.go:149) and NewIsolated (:168) called
+FailMissingEnv(t) for every LoadConfig error, so a rejected postgres:// URL
+was reported as "unset or empty".
+
+Red, before the fix (same command as D1):
+  testdb_test.go:212: Open fatal message = "testdb: TEST_DATABASE_URL is unset or empty; set TEST_DATABASE_URL to a sqlite: path", want "testdb: TEST_DATABASE_URL must be a sqlite: path (got \"postgres:\"); Postgres support is deferred to task 4b"
+  testdb_test.go:212: Open fatal message = "testdb: TEST_DATABASE_URL is unset or empty; set TEST_DATABASE_URL to a sqlite: path", want "testdb: TEST_DATABASE_URL has an empty sqlite: path"
+  --- FAIL: TestOpenConfigErrorsNameTheActualProblem
+
+Fix: failConfig helper routes errors.Is(err, ErrMissingEnv) to FailMissingEnv
+and otherwise t.Fatalf("testdb: %v", err); Open and NewIsolated both use it
+instead of calling FailMissingEnv on every error.
+
+New config-error test (testdb_test.go, TestOpenConfigErrorsNameTheActualProblem)
+asserts the exact fatal message for each case, for both Open and NewIsolated:
+  unset           -> testdb: TEST_DATABASE_URL is unset or empty; set TEST_DATABASE_URL to a sqlite: path
+  postgres://...  -> testdb: TEST_DATABASE_URL must be a sqlite: path (got "postgres:"); Postgres support is deferred to task 4b
+  sqlite:         -> testdb: TEST_DATABASE_URL has an empty sqlite: path
+
+Green, after the fix:
+  --- PASS: TestOpenConfigErrorsNameTheActualProblem
+    --- PASS: .../unset
+    --- PASS: .../unsupported_scheme
+    --- PASS: .../malformed_sqlite_url
+
+Verification after both fixes
+-----------------------------
+  $ TEST_DATABASE_URL=sqlite:<temp>/omo-task4-verify/omo.db go test ./internal/testdb/ -count=1
+  ok  github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb  4.542s
+  $ TEST_DATABASE_URL=sqlite:<temp>/omo-task4-verify/omo.db go test ./... -count=1
+  ok  github.com/tomllt/omo-k8s-orchestrator/controlplane/cmd/controld  0.703s
+  ok  github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api  0.411s
+  ok  github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract  0.982s
+  ok  github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb  4.136s
+  $ go vet ./...
+  exit=0, no output
+  $ gofmt -l .
+  exit=0, no files listed
+
+Temp artifacts from these runs (sqlite: base file and per-test files) were
+removed after the checks; no commit or push was made.

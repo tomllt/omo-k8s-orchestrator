@@ -1,0 +1,223 @@
+# Wave 1 preflight QA evidence - omo-orchestration-platform-v1
+
+- Worktree: C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1
+- Branch: ulw/platform-v1-wave1 at 1f744b07b143e9218ed9418faa36c4e4f001e484 (2026-12-05)
+- Host: Windows 10.0.22621.1848, Intel i9-9900, 16 cores; no credentials read or printed.
+- Plan verification strategy read from .omo/plans/omo-orchestration-platform-v1.md lines 67-76.
+- No product edit, no commit, no line-ending change, no global config change, no Supabase init, no external cluster contact.
+- Disposable-resource ledger: a child task cannot message its parent mid-run, so the R1-R7 list at the
+  end of this file is the pre-launch notification; every resource was self-cleaning and is receipted.
+
+## Gate verdict
+
+**BLOCKED** - the required "existing Worker completes one local handshake" check cannot be exercised on
+this host or on the locally available container image. Every other exercised check passed, and each
+failed check below carries its exact command and observable reason.
+
+Narrowest prerequisite to unblock the Worker handshake: run the committed scoped test in the image the
+repository pins, `oven/bun:1.4-debian` (Dockerfile.worker/worker runtime: GNU `ps` and POSIX sockets),
+with dependencies installed via `bun install --frozen-lockfile`. The locally cached `oven/bun:1-alpine`
+image cannot pass: BusyBox `ps` lacks `-p`, and `senpi host ensure` exits 1 on that probe.
+
+## Toolchain versions (all exit 0 unless stated)
+
+| Tool | Command | Observed | Verdict |
+| --- | --- | --- | --- |
+| Go | `go version` | `go1.27.1 windows/amd64`, `CGO_ENABLED=0` | PASS (toolchain); no Go module at this commit |
+| Bun | `bun --version` | `1.4.2` | PASS |
+| Docker | `docker version --format '{{.Client.Version}}|{{.Server.Version}}'` | `29.9.2|29.9.2` | PASS |
+| Docker engine | `docker info --format ...` | `ServerVersion=29.9.2 OSType=linux Arch=x86_64 Containers=3 Running=3 Images=20` | PASS (Docker Desktop linux engine) |
+| Database client (host) | `psql --version` | `/usr/bin/bash: line 1: psql: command not found`, exit 127 | BLOCKED (host PATH) |
+| Database client (container) | `docker run --rm postgres:16-alpine psql --version` | `psql (PostgreSQL) 16.15`, exit 0 | PASS via container |
+| Supabase CLI | `command -v supabase` | MISSING | NOT RUN (task 4 owns Supabase init) |
+| kubectl | `kubectl version --client` | client v1.36.1, exit 0 | PASS (client only) |
+| Test cluster | `kubectl config get-contexts` | header only, zero contexts | BLOCKED (no cluster configured) |
+| Test cluster reachability | `kubectl cluster-info` | exit 1: `dial tcp [::1]:8080: connectex: No connection could be made` | BLOCKED (no local cluster; no external cluster touched) |
+| kind / k3d / minikube | `command -v <tool>` | all MISSING | BLOCKED (no local cluster provisioner) |
+| Browser | Edge at `%ProgramFiles(x86)%/Microsoft/Edge/Application/msedge.exe` | `158.0.4370.61` | PASS |
+| Browser (Chrome) | standard paths | not installed | - (Edge is enough for Bun.WebView) |
+
+## Build / test baseline
+
+1. `go build ./...` in the worktree (no `controlplane/` at this commit) -> exit 1:
+   `pattern ./...: directory prefix . does not contain main module or its selected dependencies`.
+   N/A at baseline: the Go module is created by task 2; toolchain itself is present.
+2. `bun test test/` in the worktree -> exit 1, `0 pass / 2 fail`, both at
+   `resolveSenpiPackageDir`: `Unable to locate @code-yeongyu/senpi dist/bundle/cli.js in:
+   <worktree>/node_modules/@code-yeongyu/senpi, <worktree>/node_modules/@code-yeongyu/senpi`.
+   Cause: the worktree has no `node_modules`; `bun install --frozen-lockfile` (network download) is the
+   flagged setup step and was NOT performed. The parent checkout has the exact pinned install
+   (`2026.12.1-6`), used read-only for the handshake probe via `SENPI_PACKAGE_DIR`.
+3. `bun.lock` pins `@code-yeongyu/senpi@2026.12.1-6`; the parent install reports the same version.
+
+## Docker real-container smoke
+
+- `docker run --rm --name qa-preflight-st01a246bf alpine:latest sh -c 'echo CONTAINER_OK; uname -m'`
+  -> exit 0, `CONTAINER_OK` / `x86_64`; `docker ps -a` filter afterwards empty (auto-removed).
+- Bind-mount probe: `docker run --rm -v <worktree>:/app:ro alpine:latest ...` hung >60s and then >90s,
+  killed by `timeout` (exit 124, no container created). Docker Desktop file sharing for these host paths
+  stalled; the mount-free container path and `docker cp` work. This is an environment limitation, not
+  used for the final checks.
+- No Docker Desktop restart was performed.
+
+## Browser launch + real render (PASS)
+
+Bun.WebView (Chrome backend) drove the installed Edge over CDP. A local `Bun.serve` page (127.0.0.1,
+ephemeral port) was rendered, `Emulation.setDeviceMetricsOverride` forced exact viewports, and the DOM,
+2D-canvas pixel and screenshot were asserted. Command: `bun ./browser-check.ts`, exit 0.
+
+```text
+desktop {"state":{"title":"preflight-render","marker":"ready","ready":"1","heading":"Preflight real render","innerWidth":1280,"innerHeight":720,"gridColumns":"608px 608px","canvasPixel":[255,255,255,255]},"shotBytes":31673,"pngSig":"137,80,78,71,13,10,26,10","pngWidth":1280,"pngHeight":720}
+mobile {"state":{"title":"preflight-render","marker":"ready","ready":"1","heading":"Preflight real render","innerWidth":390,"innerHeight":844,"gridColumns":"342px","canvasPixel":[255,255,255,255]},"shotBytes":25448,"pngSig":"137,80,78,71,13,10,26,10","pngWidth":390,"pngHeight":844}
+BROWSER_RESULT PASS
+```
+
+Screenshots inspected visually: desktop = 2-column grid, mobile = 1-column; canvas gradient and
+`REAL RENDER` text drawn. Receipts:
+- wave1-browser-desktop.png 31,673 bytes sha256 d50a59d43e0a65613e613536f3d2fd33759db05731021ef4314114c8527cf9db
+- wave1-browser-mobile.png  25,448 bytes sha256 9afc1a445bd843969475f6eaa5a45f5e4d3338a7dd773ab596576a5896b6b4d6
+- Note: without a `viewport` meta tag the mobile view emulates 980px; the render used a real viewport meta tag.
+
+## Worker handshake (BLOCKED)
+
+### First failing required command (host, documented entrypoint)
+
+```text
+SENPI_PACKAGE_DIR=<parent install>/@code-yeongyu/senpi bun test --timeout 180000 ./test/worker-real-senpi.test.ts
+exit 1 (fail in beforeAll after 17.4s)
+error: senpi host ensure failed (exit=1):
+  {"action":"error","reason":"host_error","detail":"Windows RPC socket path must be drive-qualified or UNC: \tmp\omo-worker-e2e.7FaIfk\agent\rpc\rpc.sock"}
+```
+
+Cause: the committed test hardcodes `mkdtempSync("/tmp/omo-worker-e2e.")`, which on win32 yields a
+root-relative `\tmp\...` socket path; senpi 2026.12.1-6 requires a drive-qualified or UNC path.
+
+### Same production code with a drive-qualified path (harness, no product edit)
+
+- Cold-start measurement for `senpi host ensure` with the production env/args, 3 fresh agent dirs:
+  50,794 ms / 43,160 ms / 52,377 ms, all exit 0 / `lifecycle: ready`.
+  `SenpiDaemonBridge.ensureAndConnect` hardcodes `spawnSync(..., timeout: 20_000)`; 20 s is below the
+  measured cold start, so the first probe failed with `senpi host ensure failed (exit=null)`.
+- With a pre-warm (wider budget), the bridge then failed at connect:
+  `connect ENOENT C:\tmp\qa-preflight-st01a246bf\run-9vFrn5\agent\rpc\rpc.sock`.
+  Cause: on win32 senpi maps a logical socket path to `\\.\pipe\senpi-rpc-<sha256(path+secret)[0:32]>`
+  with a sidecar `.secret`, but `SenpiDaemonBridge` passes the logical path straight to
+  `net.createConnection`. The bridge cannot connect on win32 as written.
+- Cleanup for these probes: `DAEMON_STOPPED <pid> gone`, `RUN_DIR_CLEANED true`.
+  An earlier failed attempt left orphan host-supervisor PIDs 38320/23292; they were killed and the
+  run dir removed (verified gone before the final run).
+
+### Documented runtime attempt (container, mount-free via docker cp)
+
+Container `qa-preflight-worker-*` (task-scoped name, see R8) from the locally cached `oven/bun:1-alpine` (Bun 1.4.4);
+worktree sources, test/, tsconfig and the parent `node_modules` were copied in with `docker cp`
+(565 MB) because host bind mounts stalled.
+
+```text
+docker exec -w /app <R8 container> sh -c 'bun test --timeout 120000 ./test/worker-real-senpi.test.ts > /tmp/test-out.txt 2>&1; echo TEST_EXIT=$?'
+TEST_EXIT=1  (0 pass / 1 fail, 13.6s)
+error: senpi host ensure failed (exit=1): senpi host ensure: startup phase ... public_verified done at 10045 ms
+  ...
+  ps: unrecognized option: p
+  BusyBox v1.37.0 ... Usage: ps [-o COL1,COL2=HEADER] [-T]
+```
+
+Cause: the cached image is Alpine/BusyBox; senpi's host liveness probe calls `ps -o ppid=,stat=,lstart= -p <pid>`,
+which BusyBox `ps` rejects, so `host ensure` exits 1. The same `ensure` command run directly exits 0
+(`lifecycle: ready`, 10,086 ms) but still logs the `ps` errors, i.e. the CLI cannot durably verify the
+host in this image. A separate harness import on this image also hit
+`Session worker requires a parent port` from `chunks/session-worker.js` (chunk-scan ordering), so no
+Worker handshake could be completed here.
+
+### What is NOT claimed
+
+- No mock was used for the handshake; every result above is a real daemon/process or a real failure.
+- The `oven/bun:1.4-debian` image is not cached locally; pulling it (network) is the flagged next step.
+- Not re-tested: `test/orchestrator-k8s-e2e.test.ts` (same `/tmp` + bridge limitations apply; it also
+  uses an in-process K8s mock, so it is not the cluster prerequisite).
+
+## M0 CRLF issue (verified, no line endings changed)
+
+Worktree files are checked out CRLF because `core.autocrlf=true`; the committed blobs are LF.
+
+- `git ls-files --eol` -> `i/lf w/crlf` for m0-signoff.md, PRD, plan, schema.
+- Working-tree `bun .omo/plans/check-m0.mjs` -> exit 1, `AssertionError: signed baseline changed`.
+  This is the CRLF checkout artifact, not content drift.
+- `git -c core.autocrlf=false archive HEAD | tar -x` into a temp dir (LF content), then
+  `NODE_PATH=<parent node_modules> bun .omo/plans/check-m0.mjs` -> exit 0:
+
+```text
+PASS signoff: 6 sections, 30 source ranges, 2 baseline digests
+PASS API: 25 public routes; tasks 23/25 agree on cancellation and download
+PASS vocabulary: 41 events; ordered transition samples; 13 base + 9 supplemental codes
+PASS schema: compiled; 1 accepted and 11 rejected structural examples
+```
+
+Signed-digest verification against committed LF blobs (sha256):
+
+| Ref | Signed value | Committed LF blob | Match |
+| --- | --- | --- | --- |
+| m0-signoff.md | 2bee2685c9c8332bc7bbfdfb1d1a00e0f64e4a10636851b2983ba77f2c371eed | same | YES |
+| PRD v1.0 | 9d60796a2fac4267d9952d18097360ad8b17791c861a640258336a4605d24f01 | same | YES |
+| plan baseline (task 41 checkbox normalized) | 5fe689c2112aea4458dd2cce0c8a4cfc23a24a869f62d8ba8a206581fb502454 | same | YES |
+| template-v3.schema.json | e625aed423e85f6fc7494cc990ad09361adc02b87a04a165a1c2bdc8d0d4bf48 | same | YES |
+
+No line endings were changed; the LF export was temporary and removed.
+
+## Adversarial classes exercised
+
+- Stale state: a leftover `/tmp/omo-worker-e2e.YvQ8Tq` (2026-12-04) predates this run and was not
+  touched; this run's temp dirs are gone. First handshake failure left orphan senpi host processes -
+  detected via process command line, killed, verified gone. Container name reused only after `--rm`
+  removal was verified.
+- Misleading success: piping the container test through `tail` reported `EXIT=0` (tail's status); it
+  was re-run with an explicit redirect and `echo TEST_EXIT=$?`, which showed the true exit 1. An early
+  EOL grep misreported LF; `git ls-files --eol` + CR byte counts corrected it.
+- Hung commands and cleanup: docker run with host bind mounts hung and was killed by `timeout`
+  (exit 124, no container). `senpi host ensure` exceeded the bridge's 20 s spawnSync timeout and was
+  replaced by an explicitly budgeted pre-warm probe. All runs used bounded fetch/timeout guards.
+
+## Resource ledger and receipts (R1-R7 from the pre-launch notice)
+
+| # | Resource | Cleanup | Receipt |
+| --- | --- | --- | --- |
+| R1 | Docker container `qa-preflight-st01a246bf` (alpine smoke) | `docker run --rm` | exit 0, `CONTAINER_OK`; no container listed afterwards |
+| R2 | Docker container (postgres psql probe) | `docker run --rm` | exit 0, `psql 16.15`; no container listed afterwards |
+| R3 | QA scratch dir `C:/tmp/qa-preflight-st01a246bf/` | `rm -rf` | verified gone |
+| R4 | Headless Edge profiles `%TEMP%/.bun-chrome` created 23:14 | `view.closeAll()` + `rm -rf` | dirs removed; no matching msedge process |
+| R5 | Worker harness temp dirs under R3 | `finally { rmSync }` | `RUN_DIR_CLEANED true` on both probes |
+| R6 | senpi host daemon (test-scoped) | `bridge.stop()` + `host stop` | `DAEMON_STOPPED <pid> gone`; orphan pair from the first failed attempt killed and verified gone |
+| R7 | Local HTTP server for the browser page | `server.stop(true)` | harness exited; port only bound to 127.0.0.1 ephemeral |
+| R8 | Docker container `qa-preflight-worker-*` (Linux handshake) | `--rm` + `docker stop` | stopped; `docker ps -a` shows no `qa-preflight` container |
+| R9 | Docker bind-mount probe (hung) | `timeout` kill | exit 124; `docker ps -a` showed no container created |
+| R10 | LF export temp dir for M0 | `mktemp -d` + trap | exit 0; trap removed it |
+
+Worktree state after the run: `git status --porcelain` lists only the three evidence files below;
+HEAD unchanged at 1f744b0. No tracked product file was modified.
+
+- .omo/evidence/omo-orchestration-platform-v1/wave1-preflight.txt (this file)
+- .omo/evidence/omo-orchestration-platform-v1/wave1-browser-desktop.png
+- .omo/evidence/omo-orchestration-platform-v1/wave1-browser-mobile.png
+
+## Per-check verdicts
+
+| Check | Verdict | Evidence |
+| --- | --- | --- |
+| Go toolchain | PASS (build N/A: no go.mod at baseline) | go1.27.1; `go build ./...` exit 1 no module |
+| Bun toolchain | PASS (deps not installed in worktree) | 1.4.2; `bun test` exit 1 missing senpi package |
+| Docker daemon + real container | PASS | 29.9.2 linux engine; smoke exit 0 |
+| Database client | BLOCKED on host (psql exit 127); PASS via container (16.15) | commands above |
+| Test cluster | BLOCKED | no contexts; cluster-info exit 1; no kind/k3d/minikube |
+| Browser launch + real render | PASS | exit 0; 1280x720 and 390x844 screenshots + DOM/canvas checks |
+| Worker local handshake | BLOCKED | host: drive-qualified/UNC path error; win32 named-pipe transport mismatch; 20 s vs 43-52 s cold start; alpine: BusyBox ps exit 1 |
+| M0 signed digests (LF) | PASS | check-m0 exit 0; 4/4 digests match |
+| M0 check on CRLF worktree | Expected fail (checkout artifact) | signed baseline changed; no line endings changed |
+
+## Gate receipt
+
+BLOCKED. First failing command:
+`SENPI_PACKAGE_DIR=<parent install>/@code-yeongyu/senpi bun test --timeout 180000 ./test/worker-real-senpi.test.ts`
+-> exit 1, `Windows RPC socket path must be drive-qualified or UNC: \tmp\omo-worker-e2e.7FaIfk\agent\rpc\rpc.sock`.
+Unblock by running the same scoped test on the documented Linux runtime (`oven/bun:1.4-debian`,
+GNU ps, POSIX socket) after `bun install --frozen-lockfile`; on native win32 the bridge must resolve
+senpi's named-pipe transport and use drive-qualified paths (product change, not done here).

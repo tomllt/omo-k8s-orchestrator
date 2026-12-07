@@ -1,0 +1,495 @@
+Task 1 - frozen Go / TypeScript contract gate
+
+Task: st_01a248f0
+Worktree: C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1
+Branch: ulw/platform-v1-wave1
+HEAD before and after: 1f744b07b143e9218ed9418faa36c4e4f001e484
+Scratch root: C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1/.task-1-freeze-st_01a248f0-XbNnZg
+
+Design
+------
+TestContractFrozen authenticates the CRLF-normalized golden with a SHA-256
+constant before comparing the live module. It then requires exact normalized
+byte equality, ahead of generator freshness and every TypeScript text check.
+The previous token scanner was removed. The signed PRD/M0 union and map are
+still checked in full against the authenticated module. Go wire tests still
+require present, explicit null attemptId, and Go vocabulary and other fixture,
+transition, and freshness assertions remain in place.
+
+The standalone Bun test imports only the live contract. It checks the exact
+own-key set and cardinality and each signed HTTP status. It separately compares
+the rendered ApiErrorCode declaration with the signed order. The rendered
+check does not authenticate TypeScript; the Go digest and byte comparison do.
+
+Reproduction
+------------
+All commands below were direct subprocesses without pipelines. Go commands
+ran from the named case's controlplane/; Bun commands ran from the case root.
+Go commands used GOTOOLCHAIN=local, GOPROXY=off, GOSUMDB=off, GOWORK=off.
+No node_modules existed in the active or positive scratch root or its console/.
+Each case copied the contract package, live module, test, Go module, PRD, and
+M0 signoff from the wave, then ran the real generator before mutation. Each
+mutant ran the generator again and passed -check, so freshness could not be
+the reason the freeze gate failed. The generator did not write the golden.
+When modifying rendered declarations, the runner replaced only the indicated
+bytes in renderTypeScript's output in the scratch generator; append cases
+added a b.WriteString before the return. Wire/vocabulary cases modified only
+the scratch Go contract. The runner read back the exact intended live bytes.
+After the first gate run, it copied live TS over the golden byte for byte and
+ran the gate again. Bun ran against the exact same live module after refresh.
+
+Positive case: positive/ (all copied inputs and regenerated output hashes
+matched the active worktree)
+----------------------------------------------------------
+go run ./internal/contract/cmd/contractgen
+  exit 0; first failing assertion: none
+  root C:\Users\Administrator\workspaces\github-tomllt\omo-k8s-orchestrator-wt\platform-v1-wave1\.task-1-freeze-st_01a248f0-XbNnZg\positive
+  WROTE console/src/lib/contract.ts
+  WROTE controlplane/internal/contract/fixtures/envelope.json
+  WROTE controlplane/internal/contract/fixtures/errors.json
+  WROTE controlplane/internal/contract/fixtures/events.json
+
+go version
+  exit 0; first failing assertion: none
+  go version go1.27.1 windows/amd64
+
+bun --version
+  exit 0; first failing assertion: none
+  1.4.2
+
+go test ./internal/contract/ -count=1
+  exit 0; first failing assertion: none
+  ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/contract	1.643s
+
+go run ./internal/contract/cmd/contractgen -check
+  exit 0; first failing assertion: none
+  CURRENT console/src/lib/contract.ts
+  CURRENT controlplane/internal/contract/fixtures/envelope.json
+  CURRENT controlplane/internal/contract/fixtures/errors.json
+  CURRENT controlplane/internal/contract/fixtures/events.json
+
+go vet ./internal/contract/
+  exit 0; first failing assertion: none
+  (no output)
+
+gofmt -l internal/contract/
+  exit 0; first failing assertion: none
+  (no output)
+
+bun test ./console/src/lib/contract.test.js
+  exit 0; first failing assertion: none
+  bun test v1.4.2 (744846f84)
+  console\src\lib\contract.test.js:
+  (pass) API_ERROR_HTTP exposes exactly the signed keys and statuses at runtime [0.21ms]
+  (pass) ApiErrorCode renders exactly the signed members [2.49ms]
+   2 pass
+   0 fail
+   25 expect() calls
+  Ran 2 tests across 1 file. [15.00ms]
+
+Negative cases
+--------------
+A nonzero Go gate exit is expected both with the original golden and after
+copying the mutant live module over it. Bun independently fails on the seven
+TypeScript mutations; the two Go-only changes leave its signed error tests
+passing. For omitted-attempt-id the generator does not use the wire struct tag
+to render its envelope schema, so refreshing copies the same signed bytes and
+the wire assertion is decisive. For removed-step-finished the vocabulary
+assertion precedes the TypeScript digest subtest.
+
+
+Case                           WRITE before/after | CHECK | GATE orig/refreshed | BUN
+unsigned-digit-union           0 / 0              | 0     | 1 / 1                 | 1
+map-only-entry                 0 / 0              | 0     | 1 / 1                 | 1
+alternate-escape-spelling      0 / 0              | 0     | 1 / 1                 | 1
+omitted-attempt-id             0 / 0              | 0     | 1 / 1                 | 0
+removed-step-finished          0 / 0              | 0     | 1 / 1                 | 0
+comment-decoy-unsigned-live    0 / 0              | 0     | 1 / 1                 | 1
+object-assign-tail             0 / 0              | 0     | 1 / 1                 | 1
+escaped-identifier-tail        0 / 0              | 0     | 1 / 1                 | 1
+eval-tail                      0 / 0              | 0     | 1 / 1                 | 1
+
+unsigned-digit-union
+Insert only | "review_unsigned_code7" after the canonical union header.
+  writeBefore: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  writeAfter: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  checkAfter: go run ./internal/contract/cmd/contractgen -check => 0
+    First failing assertion: none
+  gateOriginal: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:694: contract.ts vs reviewed golden module drifted at line 193
+  gateRefreshed: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:692: reviewed golden module testdata/contract.ts.golden has normalized SHA-256 55541e18b91162267322568ae68f12fe23c94f896c36089f73b8052170f3a217, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+  runtime: bun test ./console/src/lib/contract.test.js => 1
+    First failing assertion: error: expect(received).toEqual(expected)
+    Location: at <anonymous> (console/src/lib/contract.test.js:45:67)
+  Byte-copy refresh: OK; refreshed golden SHA-256 equals regenerated live SHA-256.
+  SHA-256 (before -> mutant -> refreshed; "same" means same as preceding column):
+    live TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> 55541e18b91162267322568ae68f12fe23c94f896c36089f73b8052170f3a217 -> same
+    golden TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> same -> 55541e18b91162267322568ae68f12fe23c94f896c36089f73b8052170f3a217
+    events fixture: 8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f -> same -> same
+    Go contract: ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f -> same -> same
+    Go generator: b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd -> 349d097def9158b90fc4471339ea3130adbb4801d23f7bd0cfaf85d76d178eb2 -> same
+
+map-only-entry
+Insert only "review_unsigned_code7": 418, after the canonical map header.
+  writeBefore: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  writeAfter: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  checkAfter: go run ./internal/contract/cmd/contractgen -check => 0
+    First failing assertion: none
+  gateOriginal: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:694: contract.ts vs reviewed golden module drifted at line 217
+  gateRefreshed: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:692: reviewed golden module testdata/contract.ts.golden has normalized SHA-256 50e472583adcb252db115209f5c0ab08d00776a31301517a97fa50255b34c8da, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+  runtime: bun test ./console/src/lib/contract.test.js => 1
+    First failing assertion: error: expect(received).toHaveLength(expected)
+    Location: at <anonymous> (console/src/lib/contract.test.js:31:43)
+  Byte-copy refresh: OK; refreshed golden SHA-256 equals regenerated live SHA-256.
+  SHA-256 (before -> mutant -> refreshed; "same" means same as preceding column):
+    live TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> 50e472583adcb252db115209f5c0ab08d00776a31301517a97fa50255b34c8da -> same
+    golden TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> same -> 50e472583adcb252db115209f5c0ab08d00776a31301517a97fa50255b34c8da
+    events fixture: 8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f -> same -> same
+    Go contract: ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f -> same -> same
+    Go generator: b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd -> a0aa2178ecf8d86253ae03863361e34ce9a74f46d7148d18327f7a0d4071f487 -> same
+
+alternate-escape-spelling
+Replace "forbidden" with "\u0066orbidden" in the union and map, retaining HTTP 403 and the effective key.
+  writeBefore: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  writeAfter: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  checkAfter: go run ./internal/contract/cmd/contractgen -check => 0
+    First failing assertion: none
+  gateOriginal: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:694: contract.ts vs reviewed golden module drifted at line 195
+  gateRefreshed: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:692: reviewed golden module testdata/contract.ts.golden has normalized SHA-256 c56b1aabacb1a0834e35f6ecaa8800159ed67cfdfda85ddf94abd8fc7891e338, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+  runtime: bun test ./console/src/lib/contract.test.js => 1
+    First failing assertion: error: expect(received).toEqual(expected)
+    Location: at <anonymous> (console/src/lib/contract.test.js:45:67)
+  Byte-copy refresh: OK; refreshed golden SHA-256 equals regenerated live SHA-256.
+  SHA-256 (before -> mutant -> refreshed; "same" means same as preceding column):
+    live TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> c56b1aabacb1a0834e35f6ecaa8800159ed67cfdfda85ddf94abd8fc7891e338 -> same
+    golden TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> same -> c56b1aabacb1a0834e35f6ecaa8800159ed67cfdfda85ddf94abd8fc7891e338
+    events fixture: 8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f -> same -> same
+    Go contract: ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f -> same -> same
+    Go generator: b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd -> 0ccb565ffea2a3c811083552abb74beac4ea01021ec2c7525fe1b780d945e522 -> same
+
+omitted-attempt-id
+Change json:"attemptId" to json:"attemptId,omitempty" on TaskEvent.AttemptID.
+  writeBefore: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  writeAfter: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  checkAfter: go run ./internal/contract/cmd/contractgen -check => 0
+    First failing assertion: none
+  gateOriginal: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:419: wire envelope omits required field "attemptId"; got keys [at cursor payload taskId type v]
+  gateRefreshed: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:419: wire envelope omits required field "attemptId"; got keys [at cursor payload taskId type v]
+  runtime: bun test ./console/src/lib/contract.test.js => 0
+    First failing assertion: none
+  Byte-copy refresh: OK; refreshed golden SHA-256 equals regenerated live SHA-256.
+  SHA-256 (before -> mutant -> refreshed; "same" means same as preceding column):
+    live TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> same -> same
+    golden TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> same -> same
+    events fixture: 8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f -> same -> same
+    Go contract: ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f -> b1f698e414587f422ce88f922c78f8551cab6457f5aec3850ec732996c70c928 -> same
+    Go generator: b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd -> same -> same
+
+removed-step-finished
+Delete EventStepFinished from the Go EventTypes slice; confirm step_finished is absent from emitted TS and events.json.
+  writeBefore: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  writeAfter: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  checkAfter: go run ./internal/contract/cmd/contractgen -check => 0
+    First failing assertion: none
+  gateOriginal: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:385: Go event vocabulary mismatch
+  gateRefreshed: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:385: Go event vocabulary mismatch
+  runtime: bun test ./console/src/lib/contract.test.js => 0
+    First failing assertion: none
+  Byte-copy refresh: OK; refreshed golden SHA-256 equals regenerated live SHA-256.
+  SHA-256 (before -> mutant -> refreshed; "same" means same as preceding column):
+    live TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> 62d6ef28ad62682b6668c042302a77184599912f6b60252792946a7105d2319c -> same
+    golden TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> same -> 62d6ef28ad62682b6668c042302a77184599912f6b60252792946a7105d2319c
+    events fixture: 8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f -> 91a9f679f08e6b1fe941da39b649bc62392cbb866e02b782e4731cf22aa28eb7 -> same
+    Go contract: ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f -> 5d015089b2646aa32d8d4109b4de03cbd40ea943a5b24996aa1c3743b1698fb7 -> same
+    Go generator: b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd -> same -> same
+  Later refreshed-golden failure: contract_test.go:692: reviewed golden module testdata/contract.ts.golden has normalized SHA-256 62d6ef28ad62682b6668c042302a77184599912f6b60252792946a7105d2319c, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+
+comment-decoy-unsigned-live
+Prepend the canonical union and map in a /* ... */ comment; add a second space in the live union header and insert review_boundary_code7 in the live union and map (418).
+  writeBefore: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  writeAfter: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  checkAfter: go run ./internal/contract/cmd/contractgen -check => 0
+    First failing assertion: none
+  gateOriginal: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:694: contract.ts vs reviewed golden module drifted at line 192
+  gateRefreshed: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:692: reviewed golden module testdata/contract.ts.golden has normalized SHA-256 8029afd30b3a21dcdce30c78deb6287838619a962d5a1bd530b393b09a70e659, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+  runtime: bun test ./console/src/lib/contract.test.js => 1
+    First failing assertion: error: expect(received).toHaveLength(expected)
+    Location: at <anonymous> (console/src/lib/contract.test.js:31:43)
+  Byte-copy refresh: OK; refreshed golden SHA-256 equals regenerated live SHA-256.
+  SHA-256 (before -> mutant -> refreshed; "same" means same as preceding column):
+    live TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> 8029afd30b3a21dcdce30c78deb6287838619a962d5a1bd530b393b09a70e659 -> same
+    golden TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> same -> 8029afd30b3a21dcdce30c78deb6287838619a962d5a1bd530b393b09a70e659
+    events fixture: 8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f -> same -> same
+    Go contract: ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f -> same -> same
+    Go generator: b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd -> 90da4655fb8d06e06adf4ff73a2a09e03df36cadefd8263e7514104c41ebe713 -> same
+
+object-assign-tail
+Object.assign(API_ERROR_HTTP, { "review_tail_code7": 418 })
+  writeBefore: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  writeAfter: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  checkAfter: go run ./internal/contract/cmd/contractgen -check => 0
+    First failing assertion: none
+  gateOriginal: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:694: contract.ts vs reviewed golden module has 315 lines, want 313
+  gateRefreshed: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:692: reviewed golden module testdata/contract.ts.golden has normalized SHA-256 3e59754b74f90aa99215dadb91c08524687752abc510b8e69627e830b8e821cd, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+  runtime: bun test ./console/src/lib/contract.test.js => 1
+    First failing assertion: error: expect(received).toHaveLength(expected)
+    Location: at <anonymous> (console/src/lib/contract.test.js:31:43)
+  Byte-copy refresh: OK; refreshed golden SHA-256 equals regenerated live SHA-256.
+  SHA-256 (before -> mutant -> refreshed; "same" means same as preceding column):
+    live TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> 3e59754b74f90aa99215dadb91c08524687752abc510b8e69627e830b8e821cd -> same
+    golden TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> same -> 3e59754b74f90aa99215dadb91c08524687752abc510b8e69627e830b8e821cd
+    events fixture: 8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f -> same -> same
+    Go contract: ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f -> same -> same
+    Go generator: b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd -> 3e231e244909ecf81ea62061b46e69d4bf47480eb8a921556b955dfd89902617 -> same
+
+escaped-identifier-tail
+Object.assign(API_ERR\u004fR_HTTP, { "review_escape_key7": 418 })
+  writeBefore: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  writeAfter: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  checkAfter: go run ./internal/contract/cmd/contractgen -check => 0
+    First failing assertion: none
+  gateOriginal: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:694: contract.ts vs reviewed golden module has 315 lines, want 313
+  gateRefreshed: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:692: reviewed golden module testdata/contract.ts.golden has normalized SHA-256 b23b043d81adf802c19cebbdea3d305dacb3b5fa391e12413718d37f22ff2563, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+  runtime: bun test ./console/src/lib/contract.test.js => 1
+    First failing assertion: error: expect(received).toHaveLength(expected)
+    Location: at <anonymous> (console/src/lib/contract.test.js:31:43)
+  Byte-copy refresh: OK; refreshed golden SHA-256 equals regenerated live SHA-256.
+  SHA-256 (before -> mutant -> refreshed; "same" means same as preceding column):
+    live TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> b23b043d81adf802c19cebbdea3d305dacb3b5fa391e12413718d37f22ff2563 -> same
+    golden TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> same -> b23b043d81adf802c19cebbdea3d305dacb3b5fa391e12413718d37f22ff2563
+    events fixture: 8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f -> same -> same
+    Go contract: ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f -> same -> same
+    Go generator: b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd -> 4968276a96ab0a715bfec1730223cc26e9abfae14ff168c51deb8ee76459275e -> same
+
+eval-tail
+eval('Object.assign(API_ERROR_HTTP, { "review_eval_key7": 418 })')
+  writeBefore: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  writeAfter: go run ./internal/contract/cmd/contractgen => 0
+    First failing assertion: none
+  checkAfter: go run ./internal/contract/cmd/contractgen -check => 0
+    First failing assertion: none
+  gateOriginal: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:694: contract.ts vs reviewed golden module has 315 lines, want 313
+  gateRefreshed: go test ./internal/contract/ -count=1 => 1
+    First failing assertion: contract_test.go:692: reviewed golden module testdata/contract.ts.golden has normalized SHA-256 6e233c361c4654ba8c787ca2d5a9b24a86fd485605c2530ace60405abd782cae, want pinned 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+  runtime: bun test ./console/src/lib/contract.test.js => 1
+    First failing assertion: error: expect(received).toHaveLength(expected)
+    Location: at <anonymous> (console/src/lib/contract.test.js:31:43)
+  Byte-copy refresh: OK; refreshed golden SHA-256 equals regenerated live SHA-256.
+  SHA-256 (before -> mutant -> refreshed; "same" means same as preceding column):
+    live TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> 6e233c361c4654ba8c787ca2d5a9b24a86fd485605c2530ace60405abd782cae -> same
+    golden TS: 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5 -> same -> 6e233c361c4654ba8c787ca2d5a9b24a86fd485605c2530ace60405abd782cae
+    events fixture: 8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f -> same -> same
+    Go contract: ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f -> same -> same
+    Go generator: b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd -> 2d6a91b95f1d257d4b9f31d9f4f1859c6731c0006580f745eefe9348961edf34 -> same
+
+
+Bun failure details
+-------------------
+  unsigned-digit-union: contract.test.js:45:67; ApiErrorCode renders exactly the signed members
+  map-only-entry: contract.test.js:31:43; API_ERROR_HTTP exposes exactly the signed keys and statuses at runtime; Expected length: 22; Received length: 23
+  alternate-escape-spelling: contract.test.js:45:67; ApiErrorCode renders exactly the signed members
+  comment-decoy-unsigned-live: contract.test.js:31:43; API_ERROR_HTTP exposes exactly the signed keys and statuses at runtime; ApiErrorCode renders exactly the signed members; Expected length: 22; Received length: 23
+  object-assign-tail: contract.test.js:31:43; API_ERROR_HTTP exposes exactly the signed keys and statuses at runtime; Expected length: 22; Received length: 23
+  escaped-identifier-tail: contract.test.js:31:43; API_ERROR_HTTP exposes exactly the signed keys and statuses at runtime; Expected length: 22; Received length: 23
+  eval-tail: contract.test.js:31:43; API_ERROR_HTTP exposes exactly the signed keys and statuses at runtime; Expected length: 22; Received length: 23
+
+
+Receipt audit
+-------------
+The wrapper's matrix command returned 1 because its diagnostic matcher required
+the word "drifted" in every unrefreshed TS failure. The three append cases
+instead reached the same equality assertion and reported "has 315 lines,
+want 313". A second audit of the captured records allowed this exact message
+only for the three append cases and checked all nine cases' original and
+refreshed Go exits, reasons, and copy hashes. No product command was rerun.
+
+Wrapper commands (cwd: the wave worktree)
+  bun "C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1/.task-1-freeze-st_01a248f0-XbNnZg/verify-freeze.mjs" positive => 0
+  bun "C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1/.task-1-freeze-st_01a248f0-XbNnZg/verify-freeze.mjs" matrix => 1 (reporting matcher described above)
+  Scratch harness SHA-256: fbdfd6b7193f3c50259366a1a12d274b6ebdbce0daece84bbb0504754c78e8dd
+
+
+Active worktree scope
+---------------------
+git -C "C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1" rev-parse HEAD: exit 0 before and after, same HEAD shown above.
+git -C "C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1" status --short --branch --untracked-files=all: exit 0 before and after cleanup (before this evidence write).
+Compared SHA-256 for all 26 pre-existing dirty paths; only controlplane/internal/contract/contract_test.go differed.
+Only console/src/lib/contract.test.js was new before writing this evidence; no pre-existing path disappeared.
+No production code, live module, golden, fixture, or signed document changed.
+No dependency install, commit, push, delegation, or main checkout edit.
+
+Active-worktree SHA-256 (raw bytes)
+  controlplane/internal/contract/contract_test.go
+    before 8ceb88b9697038d407731fba478d7e6253d2ac173bcf6c953517f818e97e1134
+    after  ff2f5d147fed7acbfbe07c9ae2baeaa1fdee24ef41e4dafe1e6f02a00a649ec0
+  console/src/lib/contract.test.js
+    before absent
+    after  68bdf53a4d57cf1dc105057e282052b0e613ce955c2089739da2fd619bfd49bf
+  controlplane/internal/contract/testdata/contract.ts.golden
+    before 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+    after  1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+  console/src/lib/contract.ts
+    before 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+    after  1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+  controlplane/go.mod
+    before 0677fb5a675c77bdb34eb587c99e6f0902b7fe4ccbe6466aeaaf1c37fadc34cc
+    after  0677fb5a675c77bdb34eb587c99e6f0902b7fe4ccbe6466aeaaf1c37fadc34cc
+  controlplane/internal/contract/contract.go
+    before ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f
+    after  ed775df7d60ae8249fb849c10602d4d7fa4de19c96007f356ed2e9126d77f19f
+  controlplane/internal/contract/generate.go
+    before b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd
+    after  b643f1f032e3a3f3b64b3eef12d4e9c7c23ac512958ff99928ee3f21d5eb06dd
+  controlplane/internal/contract/cmd/contractgen/main.go
+    before bd009d908be791f14e6ebeb9aab58967bcd3b2b0ff3ee7eb785c28b4fe27beee
+    after  bd009d908be791f14e6ebeb9aab58967bcd3b2b0ff3ee7eb785c28b4fe27beee
+  controlplane/internal/contract/fixtures/events.json
+    before 8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f
+    after  8339b4a35ba79434ffebf3f39ed554b6f18bde2b8a83bf0d172bf4db76d26d8f
+  controlplane/internal/contract/fixtures/envelope.json
+    before 8af33f953d97aac8637be9ec8a9a6f38a749325a0d8b4e167eb3bf7fd017baee
+    after  8af33f953d97aac8637be9ec8a9a6f38a749325a0d8b4e167eb3bf7fd017baee
+  controlplane/internal/contract/fixtures/errors.json
+    before 13d7d77e140eb7e15643da7e2f0c05bb83ddc5ce768d963057c869db2c87a0a5
+    after  13d7d77e140eb7e15643da7e2f0c05bb83ddc5ce768d963057c869db2c87a0a5
+  .omo/prd/omo-orchestration-platform-prd.md
+    before 207b6bbdc0eebbc9433af7e4bc8f007fc49ede5a9aedb989cec1f580d644805d
+    after  207b6bbdc0eebbc9433af7e4bc8f007fc49ede5a9aedb989cec1f580d644805d
+  .omo/plans/m0-signoff.md
+    before 900ae9900da3efc4ef927785bf1521a0a94685a7a27da64356ad3f9055fec23f
+    after  900ae9900da3efc4ef927785bf1521a0a94685a7a27da64356ad3f9055fec23f
+  .omo/plans/omo-orchestration-platform-v1.md
+    before 980b700e5e2e83e723696e87f4a22184b0659b4868b50025cf9020ebd364d98e
+    after  980b700e5e2e83e723696e87f4a22184b0659b4868b50025cf9020ebd364d98e
+
+Cleanup
+-------
+Deleted the owned scratch root recursively with fs.rm(path, { recursive: true });
+stat on that exact path returned ENOENT (scratch exists after deletion: false).
+This removed the scratch harness, case copies, and raw command logs.
+
+Verification limits
+-------------------
+The TypeScript union is tested as rendered. No TypeScript compiler check or
+whole-console build was run. The positive scratch case used the exact active
+inputs and artifacts, verified by SHA-256; no active artifact was regenerated.
+
+
+Runtime injection hardening
+===========================
+Follow-up to review B cases 3a and 3e, where a bunfig.toml preload changed the
+effective runtime map while the live module bytes still matched the pinned
+golden (Go gate blind). Only console/src/lib/contract.test.js was edited; no
+product, golden, fixture, or Go file changed. No commit, no install, no
+delegation.
+
+Assertions added (new test "API_ERROR_HTTP is immune to inherited keys and
+accessor substitution", inserted between the two existing tests; all prior
+assertions untouched):
+  a. For every key in the existing signedHTTP table, the own descriptor exists,
+     has no get and no set, typeof descriptor.value === "number", and
+     descriptor.value equals the signed status.
+  b. Object.getOwnPropertyNames(map), Object.keys(map), and a for-in
+     collection each yield exactly the 22 signed keys (for-in compared by
+     sorted key set). signedCodes.length is pinned to 22 first, so a shrunken
+     signed table cannot make the counts trivially pass.
+  c. Object.getPrototypeOf(map) === Object.prototype.
+  d. "review_injected_code", "review_injected_status", "injected_code" are not
+     in the map; "constructor", "toString", "hasOwnProperty" are not own keys
+     and still resolve to the Object.prototype members.
+
+Scratch root (system temp, not the worktree):
+  C:\Users\ADMINI~1\AppData\Local\Temp\omo-task1-runtime-inject-Sg8fah
+  Layout: console/src/lib/{contract.ts,contract.test.js} copied from the wave
+  (live SHA-256 1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5).
+
+Case 3a: prototype preload (must be red)
+  bunfig.toml: [test] preload = ["./preload.ts"]
+  preload.ts: Object.defineProperty(Object.prototype, "review_injected_code",
+               { value: 500, enumerable: true, configurable: true, writable: true })
+  cd <scratch> && bun test ./console/src/lib/contract.test.js
+    exit 1; first failing assertion: contract.test.js:59:28
+    error: expect(received).toEqual(expected)  (for-in set vs signed set)
+    Received adds "review_injected_code"; 2 pass, 1 fail, 139 expect() calls.
+
+Case 3e: own-accessor preload (must be red)
+  preload.ts: redefines own "forbidden" and "not_found" on API_ERROR_HTTP as
+  enumerable getters returning the signed value only when the stack names
+  contract.test.js, else 599. Preload log confirmed outside-test forbidden=599.
+  cd <scratch> && bun test ./console/src/lib/contract.test.js
+    exit 1; first failing assertion: contract.test.js:48:29
+    error: expect(received).toBeUndefined(); Received: [Function: get]
+    2 pass, 1 fail, 38 expect() calls.
+
+Clean control (must be green)
+  Removed bunfig.toml and preload.ts from the scratch root.
+  cd <scratch> && bun test ./console/src/lib/contract.test.js
+    exit 0; 3 pass, 0 fail, 149 expect() calls.
+
+Active worktree (cwd controlplane/ for Go, worktree root for Bun;
+GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOWORK=off)
+  go test ./internal/contract/ -count=1      exit 0  ok ... 0.314s
+  go run ./internal/contract/cmd/contractgen -check
+                                            exit 0  CURRENT x4 (live TS + 3 fixtures)
+  go vet ./internal/contract/               exit 0  (no output)
+  gofmt -l internal/contract/               exit 0  (no output)
+  bun test ./console/src/lib/contract.test.js
+                                            exit 0  3 pass, 0 fail, 149 expect() calls
+  Active bunfig.toml: absent. Active preload.ts: absent.
+
+Hashes after the edit
+  console/src/lib/contract.test.js SHA-256 48013b4049d5c56269d4bb1d0281bbdcaee52a1629a8b83ed2b708badb3843e9
+  console/src/lib/contract.ts (live)      1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+  testdata/contract.ts.golden             1e213cd006e8952acb33da611856090a7ee30cdb968b0dba87b9d2d3ba7c4cb5
+
+Cleanup receipt
+  fs.rmSync(scratchRoot, { recursive: true, force: true }); fs.existsSync -> false.
+  Scratch root listed only "console" before deletion; no worktree path was used
+  as scratch. git status --porcelain -- console/src/lib still shows the single
+  untracked "?? console/src/lib/" entry (the pre-existing new test directory).
+
+Residual
+  The new test observes the map at call time, so a preload that patches the
+  test's own observation primitives (Object.getOwnPropertyDescriptor etc.) is
+  still out of scope; the checks are red for both reviewed injection shapes.
+  The Go gate remains byte-only and does not read bunfig.toml; detection of a
+  runtime-only injection now depends on this Bun test running.
+  The prototype probes are name-based per the review brief: an inherited
+  non-enumerable key with a name outside the probe list would not be observed
+  (enumerable inherited keys are covered by the for-in check, and any
+  prototype replacement is covered by the identity check). Closing that would
+  require pinning Object.prototype's own-name set, which is environment
+  dependent and outside this change's scope.

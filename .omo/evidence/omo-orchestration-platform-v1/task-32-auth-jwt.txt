@@ -1,0 +1,401 @@
+# Task 32 - console auth: control-plane JWT adapter
+
+Worktree: C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1
+Date: 2026-12-06
+Commit: none (task run without commit/push, per instruction)
+
+## Stack decision applied
+
+Supabase is gone. The control plane owns identity with self-issued,
+short-lived access JWTs plus rotating refresh tokens. The console talks only to
+VITE_API_BASE_URL and implements this contract:
+
+| Method | Path            | Request                     | Response                          |
+|--------|-----------------|-----------------------------|-----------------------------------|
+| POST   | /auth/login     | { email, password }         | { accessToken, refreshToken, user } |
+| POST   | /auth/refresh   | { refreshToken }            | { accessToken, refreshToken }     |
+| POST   | /auth/logout    | { refreshToken }            | (revocation; body not required)   |
+| GET    | /auth/me        | Authorization: Bearer JWT   | { user }                          |
+
+`user` is normalized to `{ id, email | null }`, the existing `SessionUser`
+shape. All auth requests go to the control-plane base URL from
+`VITE_API_BASE_URL`; an empty value means same-origin (the Go control plane
+serves console/dist).
+
+## What changed
+
+- Deleted `console/src/lib/supabase.ts` and the `@supabase/supabase-js`
+  dependency. `bun install` removed 1 package.
+- Added `console/src/lib/auth-api.ts`: the control-plane `AuthAdapter`.
+  - Login stores access + refresh tokens (and the user) in localStorage under
+    the previous key `omo-console-auth`; refresh rotation replaces both tokens.
+  - Access-token expiry is read from the JWT `exp` claim; the adapter refreshes
+    60s before expiry and also rotates immediately when the stored token is
+    already expired.
+  - On restore it validates the stored access token with `GET /auth/me` and
+    adopts the returned user; a 401 from `/auth/me` triggers one refresh, then
+    retries `/auth/me`.
+  - A 401 from `/auth/refresh` discards the stored session, marks the
+    session-expired notice, and notifies listeners with `null`. The existing
+    provider therefore flips to signed-out, and `RequireAuth` redirects to
+    `/login?next=<requested route>` exactly as before.
+  - Logout posts `{ refreshToken }` to `/auth/logout`, then clears the local
+    session even if the control plane is unreachable (local sign-out is
+    authoritative).
+  - Non-401 refresh failures keep the session and retry once after 30s.
+  - `AuthAdapter` itself is unchanged; AuthProvider, RequireAuth and AppShell
+    keep their behavior. AuthProvider only switched its default import to
+    `authAdapter`.
+- Moved the session-expired notice helper from `api.ts` to `auth-core.ts` so
+  both the API 401 path and the failed-refresh path write the same one-shot
+  flag. `api.ts` 401 behavior is otherwise unchanged (clear session, redirect).
+- Removed `VITE_SUPABASE_*` from `.env.example`, `src/vite-env.d.ts` and the
+  login page; `.env.example` now documents only `VITE_API_BASE_URL`.
+- Updated README and the dev-only shell harness comment; added
+  `console/e2e/auth-refresh-harness.html` for the failed-refresh browser run.
+- Added `console/src/lib/auth-api.test.ts` covering login persistence, /auth/me
+  restore, refresh rotation, failed-refresh clearing (the required test), and
+  logout revocation.
+
+## Verification: commands and exits
+
+### install / build / tests / typecheck - console
+
+```
+$ cd console && bun install
+bun install v1.4.2
+1 package removed [19.00ms]
+INSTALL_EXIT=0
+
+$ cd console && bun run build          # tsc --noEmit && vite build
+$ tsc --noEmit && vite build
+vite v8.4.1 building client environment for production...
+44 modules transformed.
+dist/index.html                   0.44 kB | gzip:  0.28 kB
+dist/assets/index-nYvX3nA_.css   15.17 kB | gzip:  3.31 kB
+dist/assets/index-CHJTiXtn.js   284.12 kB | gzip: 89.40 kB
+built in 228ms
+BUILD_EXIT=0   (no TypeScript errors)
+
+$ cd console && bun test
+bun test v1.4.2
+27 pass, 0 fail, 244 expect() calls
+Ran 27 tests across 7 files. [113.00ms]
+TEST_EXIT=0
+
+$ cd console && bun run typecheck
+$ tsc --noEmit
+TYPECHECK_EXIT=0
+```
+
+New test cases in src/lib/auth-api.test.ts:
+- sign-in posts credentials to /auth/login and persists both tokens
+- getSession restores the user through GET /auth/me
+- an expiring session rotates the token pair through /auth/refresh
+- a 401 from /auth/refresh clears the session and flags expiry  REQUIRED
+- sign-out revokes the refresh token and clears local state
+
+### Supabase removal
+
+```
+$ cd console && grep -rn "supabase" src package.json .env.example
+(no output)
+GREP_EXIT=1        (1 = no matches; this is the pass condition)
+
+$ cd console && grep -rni "supabase" src package.json .env.example README.md e2e
+(no output)
+GREP_NI_EXIT=1
+
+$ cd console && grep -ni "supabase" bun.lock
+(no output)
+LOCK_GREP_EXIT=1
+```
+
+### Frozen inputs untouched
+
+```
+$ cd worktree && git diff --stat -- console/src/lib/contract.ts console/src/lib/contract.test.js controlplane/internal/contract
+(no output)
+CONTRACT_DIFF_EXIT=0   (no changes)
+```
+
+No file under controlplane/ was edited.
+
+## Browser verification (Bun.WebView / Chrome backend)
+
+Dev server: `cd console && bun run dev` -> Vite v8.4.1 ready in 368 ms at
+http://localhost:5173/ (no VITE_API_BASE_URL set, i.e. same-origin). A curl
+retry against /login returned HTTP=200.
+
+Viewport: 1440x900.
+
+1) Plain /login:
+```
+pathname=/login
+title=OmO Control Room
+heading=Sign in
+email input=true, password input=true
+scrollWidth=1416, clientWidth=1416  (no horizontal overflow)
+```
+Screenshot: .omo/evidence/omo-orchestration-platform-v1/task-32-auth-jwt-login.png
+
+2) Failed refresh injection:
+`/e2e/auth-refresh-harness.html` seeds an expired persisted session in
+`omo-console-auth` and makes only `/auth/refresh` answer 401 with the frozen
+`unauthenticated` error envelope. The real AuthProvider + authAdapter +
+RequireAuth then run.
+```
+href=http://localhost:5173/login?next=%2Fprojects%2Fp1%2Ftasks%2Ft1
+pathname=/login
+search=?next=%2Fprojects%2Fp1%2Ftasks%2Ft1
+expiredNotice=true
+heading=Sign in
+storedSession=null            (refresh failure deleted the session)
+sessionNotice=null            (login page consumed the one-shot flag)
+scrollWidth=1416, clientWidth=1416
+```
+Screenshot (required): .omo/evidence/omo-orchestration-platform-v1/task-32-auth-jwt.png
+The screenshot shows the login page with the red
+"Your session expired. Sign in again to continue." notice and the new
+control-plane copy ("short-lived access", "rotating refresh").
+
+## Deviations / assumptions
+
+- `VITE_API_BASE_URL=""` is a valid same-origin deployment, so the production
+  adapter is always `configured: true`. The `unconfigured` state and the
+  login-page notice remain for injected/test adapters.
+- The localStorage key stays `omo-console-auth` to preserve the persistence
+  location. A session written by the old Supabase client has a different shape
+  and no control-plane refresh token, so it is discarded on first load; users
+  sign in once after the upgrade.
+- Access-token expiry is decoded from the JWT `exp` claim only to schedule
+  proactive rotation; authorization is still enforced by the control plane.
+  Tokens without a readable `exp` are not proactively rotated and rely on the
+  API 401 path.
+- A refresh failure other than 401 (network/5xx) is treated as transient and
+  keeps the session; only the 401 path clears it, matching the frozen
+  unauthenticated contract.
+- Logout is best-effort toward the server: the local session is always cleared,
+  so a control-plane outage cannot keep the browser signed in.
+
+## Could not verify
+
+- Real POST /auth/login, /auth/refresh, /auth/logout and GET /auth/me against a
+  live control plane: this worktree's controlplane/ contains only the frozen
+  contract and the static handler (no auth endpoints or running server). The
+  adapter is covered by unit tests with an injected fetch; the browser run
+  injects the refresh 401. A successful real login and real token rotation were
+  therefore not exercised end to end.
+- No real credentials or JWTs were used or recorded.
+- Mobile layout was not part of this task's requested capture; the previous
+  task-32 mobile evidence is unchanged.
+
+
+## Repair (2026-12-06, task st_01a24966)
+
+Scope: `console/` only. No commit, no push, no delegation. The control plane in
+this worktree still has no auth handler, so the browser checks use
+`console/e2e/mock-control-plane.ts` (dev-only; never imported by the Vite build)
+to serve the four signed endpoints and set the required cookie.
+
+### What changed
+
+- `console/src/lib/auth-api.ts`
+  - The access JWT and user live only in the adapter's in-memory session. The
+    `omo-console-auth` localStorage value, the storage option, and both token
+    writes/removes are gone. A `refreshToken` in login/refresh JSON is ignored.
+  - The four operations now resolve under `/api/v1/auth` so the control plane's
+    `Path=/api/v1/auth` cookie is actually sent. The endpoint set is unchanged:
+    login, refresh, logout and me.
+  - `POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout` send
+    `credentials: "include"`; login does too so the Set-Cookie can be stored.
+    No Cookie header is read or written by JavaScript.
+  - Reload restore is: `POST /api/v1/auth/refresh` (cookie-backed), then
+    `GET /api/v1/auth/me` with the new Bearer token. A rejected refresh clears
+    memory, flags the one-shot expired notice when this tab had a session, and
+    emits `null` so RequireAuth redirects. A network failure during reload also
+    signs out instead of throwing.
+  - Logout posts to the cookie-backed endpoint with no refresh-token body and
+    always clears memory.
+- `console/src/lib/auth-core.ts`
+  - `sessionAuthState()` is the provider's adapter-to-store seam.
+  - `sanitizeNextPath()` accepts only same-origin absolute paths; it rejects
+    `//...`, backslashes, URL schemes, and control characters, falling back to
+    `/projects`.
+  - A non-secret per-tab `omo-console-session-active` marker (no token) keeps a
+    first visit to /login quiet while still showing the expired notice when a
+    tab that held a session is rejected.
+- `console/src/auth/AuthProvider.tsx`: uses `sessionAuthState` and catches a
+  rejected `getSession` so a reload cannot hang on an unhandled rejection.
+- `console/src/pages/LoginPage.tsx`: sanitizes both `next` and
+  `location.state.from` before navigating.
+- `console/src/lib/auth-api.test.ts`: rewritten for the cookie model; the
+  failed-refresh test now asserts `/login?next=%2Fprojects` at the
+  adapter/provider seam. Added a reload-with-no-cookie test and a JWT `exp` test.
+- `console/src/lib/auth-core.test.ts`: next-parameter sanitization cases.
+- `console/e2e/auth-refresh-harness.html`: no localStorage seed; exercises the
+  real cookie-era restore against a forced 401.
+- `console/e2e/mock-control-plane.ts`: dev-only evidence server (dist + four
+  auth endpoints + `/__expire`).
+- `console/README.md` and `console/.env.example`: cookie/memory model documented.
+
+### Commands and exits
+
+```
+$ cd console && bun run build
+$ tsc --noEmit && vite build
+vite v8.4.1 building client environment for production...
+✓ 44 modules transformed.
+dist/index.html                   0.44 kB │ gzip:  0.28 kB
+dist/assets/index-nYvX3nA_.css   15.17 kB │ gzip:  3.31 kB
+dist/assets/index-BD5kt2Pe.js   284.07 kB │ gzip: 89.42 kB
+✓ built in 230ms
+BUILD_EXIT=0
+
+$ cd console && bun run typecheck
+$ tsc --noEmit
+TYPECHECK_EXIT=0
+
+$ cd console && bun test
+33 pass
+0 fail
+291 expect() calls
+Ran 33 tests across 7 files. [124.00ms]
+TEST_EXIT=0
+```
+
+### Storage and Supabase invariants
+
+```
+$ cd console && grep -rn "localStorage" src
+src/lib/auth-api.test.ts:44:type StorageName = "localStorage" | "sessionStorage"
+src/lib/auth-api.test.ts:47:// show up in writes, so the assertions fail if localStorage/sessionStorage
+src/lib/auth-api.test.ts:87:  const restoreLocal = installStorageSpy("localStorage", writes)
+GREP_EXIT=0
+
+$ grep -rn "localStorage" src --include="*.ts" --include="*.tsx" | grep -v "\.test\."
+(no output)
+GREP_PRODUCTION_EXIT=1
+```
+
+The only matches are the regression test's storage spy. That spy records every
+`setItem`; the login, refresh, logout and failed-refresh tests assert the only
+key written is the non-secret activity marker (and the one-shot expired notice
+after a rejected session), and that no token value appears. Production source
+has no localStorage access.
+
+```
+$ grep -rn "omo-console-auth" src
+(no output)
+GREP_OLD_KEY_EXIT=1
+
+$ grep -rni "supabase" src package.json .env.example README.md e2e dist bun.lock
+(no output)
+GREP_SUPABASE_EXIT=1
+
+$ grep -n "refreshToken" src/lib/auth-api.ts
+108:// Login and refresh responses may still carry a refreshToken field for older
+GREP_REFRESHTOKEN_ADAPTER_EXIT=0
+```
+
+The refresh-token mention in the adapter is a comment: the field is parsed
+nowhere and is deliberately ignored.
+
+### Browser checks (real Chrome via Bun.WebView, 1440x900)
+
+Server: `cd console && PORT=5180 bun e2e/mock-control-plane.ts`, serving the
+built `dist` and the four `/api/v1/auth/*` routes. The login response returned
+only `{ accessToken, user }` (no refresh token) and set:
+
+```
+Set-Cookie: omo_refresh=<opaque>; HttpOnly; SameSite=Strict; Path=/api/v1/auth; Max-Age=2592000
+```
+
+**(a) Clean /login.** Fresh browser context, no cookie and no session marker:
+
+```
+href=http://127.0.0.1:5180/login
+pathname=/login
+expiredNotice=[]
+documentCookie=""
+localStorageKeys=[]
+sessionStorageKeys=[]
+```
+
+The first-visit refresh answered 401 but did not claim an expiry because the tab
+never held a session. Screenshot:
+`task-32-auth-cookie-login.png`.
+
+**(b) Seeded refresh cookie restores the session after reload.** Signed in on
+the login form, then reloaded /projects:
+
+```
+href=http://127.0.0.1:5180/projects
+pageTitle=Projects
+identity=e2e@example.test
+documentCookie=""                       # the refresh cookie is httpOnly
+localStorageKeys=[]
+sessionStorageKeys=["omo-console-session-active"]  # non-secret marker only
+```
+
+Server order proves the reload did not reuse memory:
+
+```
+[mock] GET /projects
+[mock] POST /api/v1/auth/refresh
+[mock] refresh cookiePresent=true force401=false -> 200
+[mock] GET /api/v1/auth/me
+[mock] me authorization=Bearer <mock access token> -> 200
+```
+
+Required screenshot: `task-32-auth-cookie.png` (SHA-256
+`418964203d52b21abaaf90e1205b80922fea9a73c6d92d40de5ea94c1bd28935`). It is
+pixel-identical to the signed-in capture taken before the reload because the
+post-restore UI is the same Projects page; the URL/state plus the server log
+above are what prove the cookie round trip. Extra capture:
+`task-32-auth-cookie-signed-in.png`.
+
+**(c) 401 from /auth/refresh lands on /login?next=%2Fprojects with the expired
+notice.** After the successful restore, `GET /__expire` cleared the refresh
+cookie and forced refresh to answer 401; /projects was reloaded:
+
+```
+/__expire -> 204
+[mock] POST /api/v1/auth/refresh
+[mock] refresh cookiePresent=false force401=true -> 401
+
+href=http://127.0.0.1:5180/login?next=%2Fprojects
+pathname=/login
+search=?next=%2Fprojects
+expiredNotice=["Your session expired. Sign in again to continue."]
+documentCookie=""
+localStorageKeys=[]
+sessionStorageKeys=[]
+```
+
+Screenshot: `task-32-auth-cookie-refresh-401.png` (SHA-256
+`fd6120a2bccd1289b5de4d8166164cf3b5d80f2145a1ab79f72f14a49b5604d5`).
+
+### Deviations / assumptions
+
+- The four endpoint names are preserved; their base moved to `/api/v1/auth` to
+  match the signed M0 path and the required cookie `Path=/api/v1/auth`.
+- A non-secret session-activity marker lives in sessionStorage; no token does.
+  Without it a first visit to /login would falsely claim an expired session.
+- `Secure` is not set by the loopback HTTP mock; production TLS should set it on
+  the server-side cookie. The required attributes (HttpOnly, SameSite=Strict,
+  Path=/api/v1/auth) are present.
+
+### Could not verify
+
+- The real Go auth handler (task 43) is still absent from this worktree. The
+  console was verified against a mock that sets the exact cookie attributes and
+  returns the signed response shapes; the server's own Set-Cookie code is not
+  exercised here.
+- Split-origin CORS with credentialed cookies was not exercised; all browser
+  checks are same-origin. The adapter sends `credentials: "include"` on login,
+  refresh and logout.
+- The proactive refresh timer with a real 15-minute JWT was not exercised in the
+  browser (mock access tokens are opaque). Unit tests cover the JWT `exp`
+  decode; the reload rotation is browser-verified.
+- No real credentials or JWTs were used or recorded.

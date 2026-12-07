@@ -1,0 +1,201 @@
+# Task 32 - console skeleton: Vite + React + TS + Auth + type reuse
+
+Worktree: C:/Users/Administrator/workspaces/github-tomllt/omo-k8s-orchestrator-wt/platform-v1-wave1
+Date: 2026-12-06
+Commit: none (task run without commit/push, per instruction)
+
+## What was delivered
+
+- console/ hand-written Vite + React + TypeScript app (no scaffolding prompts):
+  index.html, vite.config.ts (build.outDir "dist"), tsconfig.json,
+  package.json scripts dev/build/preview/test/typecheck, src/main.tsx.
+- Routing: eight distinct PRD 10.1 routes, each with its own page component
+  under src/pages/, plus /login and a 404 route. The shell (src/components/
+  AppShell.tsx) is a minimal working nav with the eight links grouped by level.
+- Supabase Auth: src/lib/supabase.ts creates the client from VITE_SUPABASE_URL +
+  VITE_SUPABASE_ANON_KEY only (anon key; no service role path exists).
+  Session persistence uses the Supabase JS client's default localStorage
+  storage (storageKey "omo-console-auth"). src/lib/auth-core.ts holds the
+  framework-free auth store and guard decision; src/auth/AuthProvider.tsx
+  subscribes with React context/useState only (no second state library).
+  Login page src/pages/LoginPage.tsx; logout is in the shell;
+  src/auth/RequireAuth.tsx redirects unauthenticated users to
+  /login?next=<requested route>.
+- src/lib/api.ts: fetch wrapper that attaches Authorization: Bearer <JWT> from
+  the shared session and, on HTTP 401, clears the session and redirects to
+  /login?next=<route>. A one-shot sessionStorage flag makes the login page say
+  "Your session expired. Sign in again to continue."
+- Type reuse: src/lib/api.ts imports ApiError/ApiErrorBody from ./contract;
+  src/pages/TaskListPage.tsx imports TASK_STATUSES/TERMINAL_TASK_STATUSES;
+  src/lib/events.ts imports TASK_EVENT_TYPES/TRANSITION_EVENT_TYPES plus
+  isTransitionEvent/transitionOf/isPlainProgressNote. No enum or code list is
+  copied into the app; a test enforces it (src/lib/contract-usage.test.ts).
+- Go static hosting: controlplane/internal/api/static.go with
+  NewStaticHandler(fs.FS) + StaticHandler. Unknown client routes return
+  index.html; /api, /api/*, /internal/*, /healthz and /readyz are never
+  swallowed. TestStaticHosting in static_test.go covers fixture and real dist.
+- Dev-only browser harnesses for evidence: console/e2e/401-harness.html
+  (injects a 401 into the app's real api client) and console/e2e/shell.html
+  (mounts the app at a route with a seeded session). Neither is part of the
+  Vite production entry (dist contains only index.html + assets/).
+
+## Route list (PRD 10.1)
+
+| Level | Route | Page component | Title |
+|---|---|---|---|
+| L1 | /projects | src/pages/ProjectsPage.tsx | Projects |
+| L2 | /projects/:projectId | src/pages/ProjectOverviewPage.tsx | Project overview |
+| L2 | /projects/:projectId/tasks | src/pages/TaskListPage.tsx | Task list |
+| L3 | /projects/:projectId/tasks/new | src/pages/SubmitTaskPage.tsx | Submit task |
+| L3 | /projects/:projectId/tasks/:taskId | src/pages/TaskDetailPage.tsx | Task detail |
+| L3 | /templates/:templateId | src/pages/TemplateDetailPage.tsx | Template detail |
+| L3 | /approvals | src/pages/ApprovalsPage.tsx | Approval center |
+| L4 | /settings | src/pages/PlatformSettingsPage.tsx | Platform settings |
+
+Authenticated shell routes also include / (redirects to /projects), /login and
+a 404 catch-all.
+
+## Verification (commands and exits)
+
+### bun install / build / test - console
+```
+$ cd console && bun install
+Checked 43 installs across 89 packages (no changes) [20.00ms]
+EXIT=0
+
+$ cd console && bun run build      # tsc --noEmit && vite build
+dist/index.html                   0.44 kB | gzip:  0.28 kB
+dist/assets/index-nYvX3nA_.css   15.17 kB | gzip:  3.31 kB
+dist/assets/index-Cid1pTvo.js   281.71 kB | gzip: 88.59 kB
+built in 252ms
+EXIT=0   (no TypeScript errors)
+
+$ cd console && bun test
+22 pass, 0 fail, 223 expect() calls, 6 files
+EXIT=0
+```
+Test files: src/lib/api.test.ts (401 clears session + redirects, Bearer attach,
+non-401 keeps session), src/lib/auth-core.test.ts (guard decisions),
+src/lib/events.test.ts (contract-backed event helpers),
+src/lib/contract-usage.test.ts (no duplicated vocabulary; verified to fail when
+a literal "task_queued" was temporarily injected, then restored),
+src/routes.test.tsx (eight routes render their own titles; signed-out guard),
+src/lib/contract.test.js (frozen task-1 test, unchanged, still passing).
+
+### service role key absent
+```
+$ cd console && grep -r "service_role" src dist
+(no output)
+EXIT=1   (grep found nothing; this is the pass condition)
+```
+Commitment: console only reads VITE_SUPABASE_ANON_KEY; .env.example states no
+service role key may be used. The production bundle contains no such string.
+
+### Go
+```
+$ cd controlplane && go build ./...
+EXIT=0
+
+$ cd controlplane && go vet ./...
+EXIT=0
+
+$ cd controlplane && go test ./internal/api/ -run TestStaticHosting -count=1
+=== RUN   TestStaticHosting
+--- PASS: TestStaticHosting (0.04s)
+    --- PASS: TestStaticHosting/root_serves_index.html
+    --- PASS: TestStaticHosting/unknown_client_route_serves_index.html
+    --- PASS: TestStaticHosting/built_assets_are_served_from_disk_with_immutable_caching
+    --- PASS: TestStaticHosting/api_and_probe_paths_are_not_swallowed_by_the_SPA_fallback
+    --- PASS: TestStaticHosting/path_traversal_cannot_escape_the_build_directory
+    --- PASS: TestStaticHosting/non-GET_methods_are_rejected
+    --- PASS: TestStaticHosting/missing_index.html_fails_construction
+    --- PASS: TestStaticHosting/serves_the_real_console_build_when_present
+PASS
+ok github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api
+EXIT=0
+```
+The API-not-swallowed subtest mounts the handler on a ServeMux with /healthz,
+/readyz and /api/v1/projects handlers and asserts each server-owned path reaches
+its own handler; an unknown /api route is 404 without the console index. No
+healthz handler existed in the Go control plane yet (no cmd/ package), so the
+test is self-contained as instructed.
+
+### Frozen inputs untouched
+```
+$ cd controlplane && diff -q internal/contract/testdata/contract.ts.golden ../console/src/lib/contract.ts
+EXIT=0   (identical)
+$ git diff --stat -- console/src/lib/contract.ts console/src/lib/contract.test.js controlplane/internal/contract
+EXIT=0   (no changes)
+```
+
+### Browser verification (Bun.WebView, real Chromium/WebView engine)
+Dev server: cd console && VITE_SUPABASE_URL=https://placeholder.supabase.co \
+  VITE_SUPABASE_ANON_KEY=placeholder-anon-key bun run dev  (http://localhost:5173)
+```
+GET /                 -> redirected to /login?next=%2F, h2 "Sign in"
+GET /projects         -> /login?next=%2Fprojects (guard) in plain app
+shell harness /projects                    -> h1 "Projects", 8 nav links
+shell harness /projects/proj-1/tasks/task-9 -> h1 "Task detail", 8 nav links
+settings /settings                          -> h1 "Platform settings"
+All 8 routes: title matched expected, nav links = 8 (browser smoke matrix).
+```
+Screenshots:
+- .omo/evidence/omo-orchestration-platform-v1/task-32-console.png
+  Login page at 1440x900 (primary required capture).
+- .omo/evidence/omo-orchestration-platform-v1/task-32-console-401.png
+  After a client-side 401 injection: browser is at
+  /login?next=%2Fprojects%2Fp1%2Ftasks%2Ft1 and the page shows
+  "Your session expired. Sign in again to continue." The harness seeds the
+  auth store with a session, overrides fetch for /__e2e/unauthorized to return
+  the contract-shaped 401 body, and calls the app's real api singleton; the
+  app's own handler clears the store (state=signed-out) and redirects.
+- task-32-console-mobile.png (login at 390x844)
+- task-32-projects-desktop.png / task-32-projects-mobile.png
+- task-32-shell-desktop.png / task-32-shell-mobile.png (task detail)
+- task-32-overview-desktop.png, task-32-settings-desktop.png,
+  task-32-settings-mobile.png
+- task-32-go-hosted.png: the built dist served by the Go StaticHandler at
+  127.0.0.1:8099, requesting /projects/p1/tasks/t1; page fell back to
+  index.html, the SPA redirected to /login?next=%2Fprojects%2Fp1%2Ftasks%2Ft1,
+  styling loaded (body background rgb(10, 13, 18)). Live probes against that
+  server: /healthz -> 200 "ok"; /api/v1/projects -> 404 (no API route yet, and
+  not swallowed by index); /readyz -> 404 (no probe handler mounted in the
+  throwaway server). The throwaway main was deleted afterwards.
+
+Width checks recorded in the browser: 390px viewport -> scrollWidth ==
+clientWidth == 390 on login, projects, task detail and settings (no horizontal
+scroll). Desktop 1280/1440 -> scrollWidth == clientWidth (scrollbar-excluded).
+
+### Design system
+console was empty apart from the frozen contract, so a minimal token system was
+created first: src/styles/tokens.css (palette, type scale, 4px spacing scale,
+radii, shadows, motion, atmosphere) and src/styles/app.css built only from those
+tokens. Audit: grep for hex/rgb literals or px in app.css returns nothing.
+
+## Deviations / notes
+
+- Supabase Auth REST is reached through @supabase/supabase-js (session
+  persistence + refresh owned by the SDK); auth state itself is React context
+  with useState plus a tiny framework-free store, no additional state library.
+- No live Supabase project or backend API existed in this worktree, so real
+  sign-in and calls to /api/v1 were not exercised; task 45 (with task 43 auth)
+  owns browser integration with a real backend and expired JWT. The 401 flow
+  was proven with a client-side injected response as the plan's failure
+  scenario requires, and the built bundle was served by the Go handler.
+- The login screenshot uses placeholder env values at dev-server start only;
+  nothing is written to .env files and the production bundle contains no key.
+- Go has no cmd/ package yet (task 2 not present in this worktree), so
+  NewStaticHandler is not wired into a running main; TestStaticHosting mounts
+  it on a ServeMux exactly as cmd/controld will.
+- The eight pages are intentional placeholders for tasks 33-35: real routes,
+  real titles, PRD-sourced section descriptions, no fake data.
+- e2e/ harnesses are dev-only; they are excluded from dist (verified) and from
+  the production entry. They exist to produce reproducible screenshots without
+  a Supabase project.
+
+## Could not verify
+
+- Real Supabase sign-in / session refresh / logout against a live project (no
+  Supabase instance in this environment).
+- Authorization behaviour of real API endpoints and 401 from a real server
+  (deferred to tasks 43/45 by the plan).

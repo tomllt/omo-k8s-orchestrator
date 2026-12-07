@@ -58,6 +58,7 @@ describe("TaskEventStream weak network & gap recovery (Task 131)", () => {
     )
 
     await stream.connect()
+    await stream.done
     expect(attempts).toBe(2)
     expect(gapSeen).toBe(true)
     expect(resetSeen).toBe(true)

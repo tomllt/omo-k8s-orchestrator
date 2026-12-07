@@ -64,6 +64,11 @@ export function buildStreamUrl(taskId: string, baseUrl = ""): string {
  * Bearer header (never placing tokens in URL query parameters), tracks
  * Last-Event-ID, suppresses duplicate/out-of-order cursors, and surfaces
  * source_gap / retention_reset recovery signals.
+ *
+ * Frames are parsed incrementally off the response body, so events are
+ * delivered while the stream is still open. `connect()` resolves once the
+ * stream is open; `done` resolves when the stream has ended and no reconnect
+ * is pending (normal end, retries exhausted, 401, or `close()`).
  */
 export class TaskEventStream {
   private readonly opts: Required<Pick<StreamOptions, "taskId" | "baseUrl" | "retryBaseMs" | "maxRetries">> & {
@@ -74,6 +79,8 @@ export class TaskEventStream {
   private closed = false
   private controller: AbortController | null = null
   private attempt = 0
+  private donePromise: Promise<void> = new Promise((r) => r())
+  private finish: () => void = () => {}
   public hasSourceGap = false
   public needsFullResync = false
 
@@ -93,27 +100,58 @@ export class TaskEventStream {
     return this.lastCursor
   }
 
+  /** Resolves when the stream has ended and this client will not reconnect. */
+  get done(): Promise<void> {
+    return this.donePromise
+  }
+
   close(): void {
     this.closed = true
     this.controller?.abort()
     this.callbacks.onStateChange?.("closed")
   }
 
-  async connect(overrideToken?: string): Promise<void> {
+  /** Resolves once the stream is open, or when the client gives up before opening. */
+  connect(overrideToken?: string): Promise<void> {
     this.closed = false
-    let token = overrideToken ?? getAuthState().session?.accessToken ?? null
+    this.donePromise = new Promise<void>((resolveDone) => {
+      let settled = false
+      this.finish = () => {
+        if (!settled) {
+          settled = true
+          resolveDone()
+        }
+      }
+    })
+    const token = overrideToken ?? getAuthState().session?.accessToken ?? null
+    return Promise.race([this.donePromise, this.run(token)])
+  }
 
+  private async run(initialToken: string | null): Promise<void> {
+    let resolveOpen: () => void = () => {}
+    const opened = new Promise<void>((r) => {
+      resolveOpen = r
+    })
+    // The loop outlives this call; `connect()` resolves as soon as the stream is open.
+    void this.connectLoop(initialToken, resolveOpen).finally(() => {
+      this.finish()
+      resolveOpen()
+    })
+    await opened
+  }
+
+  private async connectLoop(initialToken: string | null, resolveOpen: () => void): Promise<void> {
+    let tok = initialToken
     while (!this.closed) {
       this.callbacks.onStateChange?.(this.attempt === 0 ? "connecting" : "reconnecting")
       const url = buildStreamUrl(this.opts.taskId, this.opts.baseUrl)
       const headers = new Headers({ Accept: "text/event-stream" })
-      if (token) {
-        headers.set("Authorization", `Bearer ${token}`)
+      if (tok) {
+        headers.set("Authorization", `Bearer ${tok}`)
       }
       if (this.lastCursor > 0) {
         headers.set("Last-Event-ID", String(this.lastCursor))
       }
-
       this.controller = new AbortController()
       try {
         const res = await this.opts.fetchImpl(url, {
@@ -126,7 +164,7 @@ export class TaskEventStream {
           if (this.callbacks.onUnauthorized) {
             const refreshed = await this.callbacks.onUnauthorized()
             if (refreshed) {
-              token = refreshed
+              tok = refreshed
               this.attempt += 1
               continue
             }
@@ -140,15 +178,19 @@ export class TaskEventStream {
         if (!res.ok) {
           throw new Error(`SSE stream failed with HTTP ${res.status}`)
         }
+        if (res.body === null) {
+          // Retrying cannot produce a body, so this is terminal rather than a retry.
+          const error = new Error("SSE stream response has no body")
+          this.callbacks.onError?.(error)
+          this.close()
+          return
+        }
 
         this.callbacks.onStateChange?.("open")
         this.attempt = 0
+        resolveOpen()
 
-        const text = await res.text()
-        const frames = parseSseChunk(text)
-        for (const frame of frames) {
-          this.handleFrame(frame)
-        }
+        await this.readFrames(res.body)
         return
       } catch (err) {
         if (this.closed) return
@@ -162,6 +204,42 @@ export class TaskEventStream {
         const delay = this.opts.retryBaseMs * Math.pow(2, this.attempt - 1)
         await new Promise((r) => setTimeout(r, delay))
       }
+    }
+  }
+
+  /**
+   * Reads the response body chunk by chunk and dispatches every complete
+   * `\n\n`-terminated frame as soon as it arrives. A partial frame at a chunk
+   * boundary is kept in a tail buffer until its terminator shows up.
+   */
+  private async readFrames(body: ReadableStream<Uint8Array>): Promise<void> {
+    const reader = body.getReader()
+    const decoder = new TextDecoder()
+    let tail = ""
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        // Normalising the whole tail each time also folds a "\r" that ended
+        // the previous chunk into the "\n" that starts this one.
+        tail = (tail + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n")
+        const boundary = tail.lastIndexOf("\n\n")
+        if (boundary === -1) continue
+        const complete = tail.slice(0, boundary)
+        tail = tail.slice(boundary + 2)
+        for (const frame of parseSseChunk(complete)) {
+          this.handleFrame(frame)
+        }
+      }
+      tail += decoder.decode()
+      // A server may close mid-terminator; a final unterminated frame still counts.
+      if (tail.trim()) {
+        for (const frame of parseSseChunk(tail)) {
+          this.handleFrame(frame)
+        }
+      }
+    } finally {
+      reader.releaseLock()
     }
   }
 

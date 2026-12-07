@@ -48,13 +48,43 @@ describe("TaskEventStream SSE client (Task 36)", () => {
     )
 
     await stream.connect()
+    await stream.done
     expect(received.map((e) => e.cursor)).toEqual([1, 2])
     expect(stream.cursor).toBe(2)
     expect(seenHeaders[0]?.get("Authorization")).toBe("Bearer tok_sse_1")
 
     // Reconnect sends Last-Event-ID: 2
     await stream.connect()
+    await stream.done
     expect(seenHeaders[1]?.get("Last-Event-ID")).toBe("2")
+  })
+
+  test("reports a clear error once and gives up when the 200 response has no body", async () => {
+    setAuthState({
+      status: "signed-in",
+      session: { accessToken: "tok_nobody", expiresAt: null, user: { id: "u1", email: "u1@example.com" } },
+    })
+    const errors: string[] = []
+    let attempts = 0
+    const stream = new TaskEventStream(
+      {
+        taskId: "tsk_nobody",
+        retryBaseMs: 1,
+        maxRetries: 1,
+        fetchImpl: (async () => {
+          attempts += 1
+          return new Response(null, { status: 200 })
+        }) as unknown as typeof fetch,
+      },
+      {
+        onEvent: () => {},
+        onError: (err) => errors.push(err.message),
+      },
+    )
+    await stream.connect()
+    await stream.done
+    expect(attempts).toBe(1)
+    expect(errors).toEqual(["SSE stream response has no body"])
   })
 
   test("parseSseChunk ignores comment keepalives", () => {

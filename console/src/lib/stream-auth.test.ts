@@ -33,6 +33,7 @@ describe("SSE stream auth path (Task 137)", () => {
     )
 
     await stream.connect()
+    await stream.done
     expect(buildStreamUrl("tsk_auth")).toBe("/api/v1/tasks/tsk_auth/stream")
     for (const u of requestedUrls) {
       expect(u).not.toContain("token=")
@@ -58,6 +59,7 @@ describe("SSE stream auth path (Task 137)", () => {
       },
     )
     await stream.connect()
+    await stream.done
     expect(getAuthState().status).toBe("signed-out")
   })
 })

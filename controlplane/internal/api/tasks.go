@@ -40,6 +40,49 @@ func (s *Server) recordRejectionAudit(ctx context.Context, actor, role, projectI
 	)
 }
 
+// replayOrConflict answers a submit whose idempotency key already owns a task
+// row: the same stored fingerprint gets the replay body (200 + Idempotent-Replay),
+// a different one gets 409 idempotency_conflict. It reports whether it wrote a
+// response; a false return with a nil error means the key is free.
+//
+// It is the single replay path for both the pre-check and the unique-violation
+// recovery so the two cannot drift (H5).
+func (s *Server) replayOrConflict(ctx context.Context, w http.ResponseWriter, projectID, idemKey, fingerprint string) (bool, error) {
+	var existingID, existingFP, existingStatus string
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, COALESCE(submission_fingerprint, ''), status FROM tasks WHERE project_id = ? AND idempotency_key = ?`,
+		projectID, idemKey,
+	).Scan(&existingID, &existingFP, &existingStatus)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if existingFP == fingerprint {
+		w.Header().Set("Idempotent-Replay", "true")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id":     existingID,
+			"status": existingStatus,
+		})
+		return true, nil
+	}
+	writeError(w, contract.CodeIdempotencyConflict, "Idempotency key reused with different payload", nil)
+	return true, nil
+}
+
+// isUniqueViolation reports whether err is a unique-constraint failure. Postgres
+// exposes SQLSTATE 23505 through SQLState(); modernc/sqlite has no SQLSTATE, so its
+// UNIQUE-constraint error is recognised by message.
+func isUniqueViolation(err error) bool {
+	var state interface{ SQLState() string }
+	if errors.As(err, &state) {
+		return state.SQLState() == "23505"
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "unique")
+}
+
 // Task 9, 68, 166, 167, 69, 168, 20, 155, 156: POST /api/v1/projects/{projectId}/tasks
 func (s *Server) handleSubmitTask(w http.ResponseWriter, r *http.Request, caller Caller, projectID string) {
 	ctx := r.Context()
@@ -111,26 +154,14 @@ func (s *Server) handleSubmitTask(w http.ResponseWriter, r *http.Request, caller
 	}
 
 	// Check idempotency replay / conflict before validating mutable config (M0 §4).
-	var existingID, existingFP, existingStatus string
-	err = s.db.QueryRowContext(
-		ctx,
-		`SELECT id, COALESCE(submission_fingerprint, ''), status FROM tasks WHERE project_id = ? AND idempotency_key = ?`,
-		projectID, idemKey,
-	).Scan(&existingID, &existingFP, &existingStatus)
-	if err == nil {
-		if existingFP == fingerprint {
-			w.Header().Set("Idempotent-Replay", "true")
-			writeJSON(w, http.StatusOK, map[string]any{
-				"id":     existingID,
-				"status": existingStatus,
-			})
-			return
-		}
-		writeError(w, contract.CodeIdempotencyConflict, "Idempotency key reused with different payload", nil)
+	// This is the fast path; a concurrent submit can still land between this read and
+	// the INSERT below, which the INSERT failure then recovers from (H5).
+	handled, err := s.replayOrConflict(ctx, w, projectID, idemKey, fingerprint)
+	if err != nil {
+		writeError(w, contract.CodeInvalidRequest, "Idempotency lookup failed", nil)
 		return
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		writeError(w, contract.CodeInvalidRequest, "Idempotency lookup failed", nil)
+	if handled {
 		return
 	}
 
@@ -282,6 +313,16 @@ func (s *Server) handleSubmitTask(w http.ResponseWriter, r *http.Request, caller
 		nowStr, qAt, qDeadline, string(execInputBytes),
 		fingerprint, caller.UserID, req.RetriesReviewID,
 	); err != nil {
+		// H5: a concurrent submit with the same key won the INSERT after our
+		// pre-check read. Its row is committed (we never were), so re-read it and
+		// answer exactly as the serial replay path would.
+		if isUniqueViolation(err) {
+			// Release the transaction's connection before re-reading.
+			_ = tx.Rollback()
+			if handled, rerr := s.replayOrConflict(ctx, w, projectID, idemKey, fingerprint); rerr == nil && handled {
+				return
+			}
+		}
 		writeError(w, contract.CodeInvalidRequest, "Task insert failed", nil)
 		return
 	}

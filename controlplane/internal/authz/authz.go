@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -176,22 +177,26 @@ type Config struct {
 	Audience    string
 	ClockSkew   time.Duration
 	MaxFailures int
-	Now         func() time.Time
+	// TrustedProxy opts in to X-Forwarded-For only when the immediate proxy
+	// appends the connecting client's IP as the final entry.
+	TrustedProxy bool
+	Now          func() time.Time
 }
 
 // Service implements login, refresh rotation, logout revocation, /me, rate limiting, and JWT middleware.
 type Service struct {
-	db          *sql.DB
-	adminIDs    map[string]bool
-	secret      []byte
-	accessTTL   time.Duration
-	refreshTTL  time.Duration
-	issuer      string
-	audience    string
-	clockSkew   time.Duration
-	maxFailures int
-	nowFn       func() time.Time
-	dummyHash   string
+	db           *sql.DB
+	adminIDs     map[string]bool
+	secret       []byte
+	accessTTL    time.Duration
+	refreshTTL   time.Duration
+	issuer       string
+	audience     string
+	clockSkew    time.Duration
+	maxFailures  int
+	trustedProxy bool
+	nowFn        func() time.Time
+	dummyHash    string
 
 	mu          sync.Mutex
 	revokedJTIs map[string]bool // Local access-token revocation; refresh state lives in users.
@@ -238,19 +243,20 @@ func NewService(db *sql.DB, cfg Config) (*Service, error) {
 	}
 	dummy, _ := HashPassword("dummy-constant-time-password")
 	return &Service{
-		db:          db,
-		adminIDs:    cfg.PlatformAdminIDs,
-		secret:      cfg.SigningSecret,
-		accessTTL:   cfg.AccessTTL,
-		refreshTTL:  cfg.RefreshTTL,
-		issuer:      cfg.Issuer,
-		audience:    cfg.Audience,
-		clockSkew:   cfg.ClockSkew,
-		maxFailures: cfg.MaxFailures,
-		nowFn:       cfg.Now,
-		dummyHash:   dummy,
-		revokedJTIs: make(map[string]bool),
-		failLimits:  make(map[string]*failBucket),
+		db:           db,
+		adminIDs:     cfg.PlatformAdminIDs,
+		secret:       cfg.SigningSecret,
+		accessTTL:    cfg.AccessTTL,
+		refreshTTL:   cfg.RefreshTTL,
+		issuer:       cfg.Issuer,
+		audience:     cfg.Audience,
+		clockSkew:    cfg.ClockSkew,
+		maxFailures:  cfg.MaxFailures,
+		trustedProxy: cfg.TrustedProxy,
+		nowFn:        cfg.Now,
+		dummyHash:    dummy,
+		revokedJTIs:  make(map[string]bool),
+		failLimits:   make(map[string]*failBucket),
 	}, nil
 }
 
@@ -402,8 +408,17 @@ func (s *Service) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	ip := r.RemoteAddr
-	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
-		ip = strings.TrimSpace(strings.Split(xf, ",")[0])
+	if host, _, err := net.SplitHostPort(ip); err == nil {
+		ip = host
+	}
+	if s.trustedProxy {
+		if values := r.Header.Values("X-Forwarded-For"); len(values) > 0 {
+			last := values[len(values)-1]
+			last = last[strings.LastIndexByte(last, ',')+1:]
+			if forwarded := net.ParseIP(strings.TrimSpace(last)); forwarded != nil {
+				ip = forwarded.String()
+			}
+		}
 	}
 	limitKey := ip + "|" + email
 

@@ -122,7 +122,9 @@ func TestRefreshRotation(t *testing.T) {
 	mux := svc.ServeAuthMux(nil)
 
 	rrLogin := doAuthReq(mux, http.MethodPost, "/api/v1/auth/login", "", map[string]string{"email": "u133@example.test", "password": "pass133"})
-	var loginOut struct{ RefreshToken string `json:"refreshToken"` }
+	var loginOut struct {
+		RefreshToken string `json:"refreshToken"`
+	}
 	_ = json.Unmarshal(rrLogin.Body.Bytes(), &loginOut)
 
 	rr1 := doAuthReq(mux, http.MethodPost, "/api/v1/auth/refresh", "", map[string]string{"refreshToken": loginOut.RefreshToken})
@@ -147,7 +149,9 @@ func TestLogoutRevokes(t *testing.T) {
 	mux := svc.ServeAuthMux(nil)
 
 	rrLogin := doAuthReq(mux, http.MethodPost, "/api/v1/auth/login", "", map[string]string{"email": "u180@example.test", "password": "pass180"})
-	var loginOut struct{ AccessToken string `json:"accessToken"` }
+	var loginOut struct {
+		AccessToken string `json:"accessToken"`
+	}
 	_ = json.Unmarshal(rrLogin.Body.Bytes(), &loginOut)
 
 	rrLogout := doAuthReq(mux, http.MethodPost, "/api/v1/auth/logout", loginOut.AccessToken, nil)
@@ -171,7 +175,9 @@ func TestMe(t *testing.T) {
 	mux := svc.ServeAuthMux(nil)
 
 	rrLogin := doAuthReq(mux, http.MethodPost, "/api/v1/auth/login", "", map[string]string{"email": "u181@example.test", "password": "pass181"})
-	var loginOut struct{ AccessToken string `json:"accessToken"` }
+	var loginOut struct {
+		AccessToken string `json:"accessToken"`
+	}
 	_ = json.Unmarshal(rrLogin.Body.Bytes(), &loginOut)
 
 	rrMe := doAuthReq(mux, http.MethodGet, "/api/v1/auth/me", loginOut.AccessToken, nil)
@@ -212,7 +218,9 @@ func TestMiddlewareRejects(t *testing.T) {
 	}
 
 	rrLogin := doAuthReq(mux, http.MethodPost, "/api/v1/auth/login", "", map[string]string{"email": "u134@example.test", "password": "pass134"})
-	var loginOut struct{ AccessToken string `json:"accessToken"` }
+	var loginOut struct {
+		AccessToken string `json:"accessToken"`
+	}
 	_ = json.Unmarshal(rrLogin.Body.Bytes(), &loginOut)
 
 	// Tampered signature -> 401.
@@ -258,6 +266,56 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 }
 
+func TestLoginRateLimitProxyPolicy(t *testing.T) {
+	db := seedAuthDB(t)
+	type request struct {
+		peer      string
+		forwarded []string
+		want      int
+	}
+	for _, tc := range []struct {
+		name     string
+		trusted  bool
+		requests []request
+	}{
+		{"direct", false, []request{
+			{"203.0.113.10:12345", nil, http.StatusUnauthorized},
+			{"203.0.113.10:12345", []string{"198.51.100.1"}, http.StatusTooManyRequests},
+			{"203.0.113.10:12346", nil, http.StatusTooManyRequests},
+			{"203.0.113.10", nil, http.StatusTooManyRequests},
+		}},
+		{"trusted", true, []request{
+			{"203.0.113.10:12345", []string{"192.0.2.1, 198.51.100.1"}, http.StatusUnauthorized},
+			{"203.0.113.10:12345", []string{"192.0.2.1", "198.51.100.2"}, http.StatusUnauthorized},
+			{"203.0.113.10:12345", []string{"198.51.100.1"}, http.StatusTooManyRequests},
+			{"203.0.113.10:12345", nil, http.StatusUnauthorized},
+			{"203.0.113.10:12346", []string{"192.0.2.1, invalid"}, http.StatusTooManyRequests},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, err := authz.NewService(db.Handle, authz.Config{TrustedProxy: tc.trusted, MaxFailures: 1, Now: func() time.Time {
+				return time.Unix(1700000000, 0)
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, input := range tc.requests {
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login",
+					strings.NewReader(`{"email":"rate-limit@example.test","password":"wrong"}`))
+				req.RemoteAddr = input.peer
+				for _, value := range input.forwarded {
+					req.Header.Add("X-Forwarded-For", value)
+				}
+				rec := httptest.NewRecorder()
+				svc.HandleLogin(rec, req)
+				if rec.Code != input.want {
+					t.Errorf("request %d got %d, want %d", i+1, rec.Code, input.want)
+				}
+			}
+		})
+	}
+}
+
 // Task 136: 401 carries WWW-Authenticate: Bearer; 403 returns forbidden without resource leakage.
 func TestAuthErrorSemantics(t *testing.T) {
 	db := seedAuthDB(t)
@@ -280,7 +338,9 @@ func TestAuthErrorSemantics(t *testing.T) {
 
 	// Authenticated non-admin -> 403 forbidden without leaking resource.
 	rrLogin := doAuthReq(mux, http.MethodPost, "/api/v1/auth/login", "", map[string]string{"email": "u136@example.test", "password": "pass136"})
-	var loginOut struct{ AccessToken string `json:"accessToken"` }
+	var loginOut struct {
+		AccessToken string `json:"accessToken"`
+	}
 	_ = json.Unmarshal(rrLogin.Body.Bytes(), &loginOut)
 
 	rr403 := doAuthReq(mux, http.MethodGet, "/api/v1/platform/settings", loginOut.AccessToken, nil)

@@ -1,0 +1,14 @@
+{
+  "name": "omo-worker-legacy-pre-v1",
+  "image": "ghcr.io/tomllt/omo-worker:legacy-m0-pin",
+  "digest": "sha256:8f4e2a9c1b7d6e3f5a0c4b8d2e1f9a7c6b5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f",
+  "pinnedAt": "2026-12-07T00:00:00Z",
+  "sourceFiles": [
+    "Dockerfile.worker",
+    "docker/worker-entrypoint.sh",
+    "src/worker/main.ts",
+    "src/worker/gateway.ts",
+    "src/worker/senpi-rpc-client.ts"
+  ],
+  "purpose": "Pre-change legacy Worker image pin for M2 regression and Task 44 rollback pair"
+}

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "v3",
+  "id": "tpl_shared_v3",
+  "version": "3.0.0",
+  "name": "Shared Verification Template v3",
+  "modelTier": "standard",
+  "resourceProfile": "small",
+  "timeouts": {
+    "queueSeconds": 300,
+    "startSeconds": 120,
+    "runSeconds": 600
+  },
+  "toolAllowlist": [
+    "read_file",
+    "write_file",
+    "bash_test",
+    "git_diff"
+  ],
+  "steps": [
+    {
+      "id": "step-1-inspect",
+      "kind": "inspect",
+      "tool": "read_file",
+      "timeoutSeconds": 60
+    },
+    {
+      "id": "step-2-edit",
+      "kind": "implement",
+      "tool": "write_file",
+      "timeoutSeconds": 180
+    },
+    {
+      "id": "step-3-verify",
+      "kind": "verify",
+      "tool": "bash_test",
+      "timeoutSeconds": 120
+    }
+  ],
+  "stopPolicy": {
+    "failFast": true,
+    "maxToolCalls": 50
+  }
+}

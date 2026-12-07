@@ -1,38 +1,18 @@
-import { KubernetesRestClient, loadK8sConfigFromEnv } from "./k8s-client.ts"
-import { TaskOrchestratorManager } from "./manager.ts"
-import { OrchestratorHttpServer } from "./server.ts"
+// Task 39: Legacy Bun control plane retired in favor of Go controlplane (controlplane/cmd/controld).
+// Worker runtime (src/worker/) remains active and unchanged.
 
-const k8sConfig = loadK8sConfigFromEnv()
-const k8s = new KubernetesRestClient(k8sConfig)
+export const LEGACY_CONTROL_PLANE_RETIRED = true
+export const REPLACEMENT_ENTRYPOINT = "controlplane/cmd/controld"
 
-const manager = new TaskOrchestratorManager({
-  k8s,
-  workerImage: process.env.WORKER_IMAGE ?? "omo-senpi-worker:latest",
-  workerPort: Number(process.env.WORKER_PORT ?? "8080"),
-  workerApiToken: process.env.WORKER_API_TOKEN || undefined,
-  defaultExecutionTimeoutSec: Number(process.env.DEFAULT_EXECUTION_TIMEOUT_SEC ?? "300"),
-  defaultIdleTimeoutSec: Number(process.env.DEFAULT_IDLE_TIMEOUT_SEC ?? "30"),
-  podReadyTimeoutMs: Number(process.env.POD_READY_TIMEOUT_MS ?? "60000"),
-  reaperIntervalMs: Number(process.env.REAPER_INTERVAL_MS ?? "2000"),
-})
-
-const server = new OrchestratorHttpServer({
-  manager,
-  port: Number(process.env.PORT ?? "8090"),
-  hostname: process.env.HOST ?? "0.0.0.0",
-  apiToken: process.env.ORCHESTRATOR_API_TOKEN || undefined,
-})
-
-server.start()
-console.log(
-  `[omo-orchestrator] listening on ${server.url} (k8s=${k8sConfig.apiServer}, namespace=${k8sConfig.namespace})`,
-)
-
-async function shutdown(signal: string): Promise<void> {
-  console.log(`[omo-orchestrator] shutting down (${signal})`)
-  await server.stop()
-  process.exit(0)
+export function startLegacyControlPlane(): never {
+  throw new Error(
+    `[omo-orchestrator] Legacy Bun control plane is retired. Start the Go control plane via ${REPLACEMENT_ENTRYPOINT}.`,
+  )
 }
 
-process.on("SIGTERM", () => void shutdown("SIGTERM"))
-process.on("SIGINT", () => void shutdown("SIGINT"))
+if (import.meta.main) {
+  console.error(
+    `[omo-orchestrator] Legacy Bun control plane is retired. Use Go controlplane (${REPLACEMENT_ENTRYPOINT}).`,
+  )
+  process.exit(1)
+}

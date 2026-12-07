@@ -1,35 +1,10 @@
-# Multi-stage Docker image packaging @code-yeongyu/senpi daemon + Worker HTTP/SSE Gateway
-FROM oven/bun:1.4-debian AS deps
+# syntax=docker/dockerfile:1.7
+FROM oven/bun:1.4.5-alpine
 WORKDIR /app
-COPY package.json ./
-RUN bun install --production --ignore-scripts
-
-FROM oven/bun:1.4-debian AS runtime
-WORKDIR /app
-
-# Create non-root runtime user (uid=1000 matches K8s securityContext)
-RUN groupadd -g 1000 omo || true \
-  && useradd -m -u 1000 -g 1000 -s /bin/bash omo || true \
-  && mkdir -p /workspace /tmp/omo-agent/rpc \
-  && chown -R 1000:1000 /app /workspace /tmp/omo-agent
-
-COPY --from=deps --chown=1000:1000 /app/node_modules ./node_modules
-COPY --chown=1000:1000 package.json tsconfig.json ./
-COPY --chown=1000:1000 src ./src
-COPY --chown=1000:1000 docker/worker-entrypoint.sh /usr/local/bin/worker-entrypoint.sh
-RUN chmod +x /usr/local/bin/worker-entrypoint.sh
-
-USER 1000:1000
-
-ENV PORT=8080 \
-    HOST=0.0.0.0 \
-    OMO_AGENT_DIR=/tmp/omo-agent \
-    OMO_WORKSPACE_DIR=/workspace \
-    WORKER_IDLE_SHUTDOWN_SEC=300
-
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --production
+COPY src/worker ./src/worker
+COPY src/shared ./src/shared
+USER bun
 EXPOSE 8080
-
-HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
-  CMD bun -e 'fetch("http://127.0.0.1:"+(process.env.PORT||"8080")+"/readyz").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
-
-ENTRYPOINT ["/usr/local/bin/worker-entrypoint.sh"]
+ENTRYPOINT ["bun", "run", "src/worker/main.ts"]

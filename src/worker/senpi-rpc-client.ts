@@ -11,6 +11,8 @@ export interface SenpiDaemonConfig {
   senpiPackageDir: string
   idleExitMs?: number
   rpcTimeoutMs?: number
+  /** Upper bound for `senpi host ensure`, which cold-starts a fresh daemon. */
+  ensureTimeoutMs?: number
 }
 
 export interface NormalizedSenpiEvent {
@@ -35,14 +37,9 @@ export const DEFAULT_MIRROR_TYPES = [
   "session_abort",
 ] as const
 
-type ConnectAuthFn = (
-  socketPath: string,
-  secretPath: string | undefined,
-  options: { keyRoot?: string },
-  timeoutMs: number,
-) => Promise<{ socket: Socket; protocol: { data?: Record<string, unknown> } }>
+type ConnectRpcClientFn = (socketPath: string, options: { keyRoot?: string }) => Promise<Socket>
 
-let cachedConnectAuth: ConnectAuthFn | null = null
+let cachedConnectClient: ConnectRpcClientFn | null = null
 
 export function resolveSenpiPackageDir(explicitDir?: string): string {
   const candidates = [
@@ -60,22 +57,24 @@ export function resolveSenpiPackageDir(explicitDir?: string): string {
   throw new Error(`Unable to locate @code-yeongyu/senpi dist/bundle/cli.js in: ${candidates.join(", ")}`)
 }
 
-async function loadConnectAuthenticatedRpcSocket(senpiPackageDir: string): Promise<ConnectAuthFn> {
-  if (cachedConnectAuth) return cachedConnectAuth
+async function loadConnectRpcClientSocket(senpiPackageDir: string): Promise<ConnectRpcClientFn> {
+  if (cachedConnectClient) return cachedConnectClient
   const chunksDir = join(senpiPackageDir, "dist/bundle/chunks")
-  const files = readdirSync(chunksDir).filter((f) => f.endsWith(".js"))
-  for (const file of files) {
-    const fullPath = join(chunksDir, file)
-    const content = readFileSync(fullPath, "utf8")
-    if (content.includes("connectAuthenticatedRpcSocket")) {
-      const mod = await import(pathToFileURL(fullPath).href)
-      if (typeof mod.connectAuthenticatedRpcSocket === "function") {
-        cachedConnectAuth = mod.connectAuthenticatedRpcSocket as ConnectAuthFn
-        return cachedConnectAuth
-      }
+  for (const file of readdirSync(chunksDir).filter((f) => f.endsWith(".js"))) {
+    const content = readFileSync(join(chunksDir, file), "utf8")
+    if (!content.includes("connectRpcClientSocket")) continue
+    let mod: Record<string, unknown>
+    try {
+      mod = (await import(pathToFileURL(join(chunksDir, file)).href)) as Record<string, unknown>
+    } catch {
+      continue
+    }
+    if (typeof mod.connectRpcClientSocket === "function") {
+      cachedConnectClient = mod.connectRpcClientSocket as ConnectRpcClientFn
+      return cachedConnectClient
     }
   }
-  throw new Error(`connectAuthenticatedRpcSocket not found in ${chunksDir}`)
+  throw new Error(`connectRpcClientSocket not found in ${chunksDir}`)
 }
 
 /**
@@ -227,23 +226,20 @@ export class SenpiDaemonBridge {
     const res = spawnSync(process.execPath, [cliPath, "host", "ensure", "--json", "--socket", this.cfg.socketPath], {
       env: this.env,
       encoding: "utf8",
-      timeout: 20_000,
+      timeout: this.cfg.ensureTimeoutMs ?? 180_000,
     })
     if (res.status !== 0) {
-      throw new Error(`senpi host ensure failed (exit=${res.status}): ${res.stderr || res.stdout}`)
+      const detail = res.signal
+        ? `killed by ${res.signal} before the ${this.cfg.ensureTimeoutMs ?? 180_000}ms bound elapsed (an enclosing timeout may have fired first)`
+        : res.stderr || res.stdout
+      throw new Error(`senpi host ensure failed (exit=${res.status}): ${detail}`)
     }
     const parsed = JSON.parse(res.stdout) as { pid?: number }
     this.daemonPid = parsed.pid ?? null
 
-    const connectAuth = await loadConnectAuthenticatedRpcSocket(this.cfg.senpiPackageDir)
-    const { socket, protocol } = await connectAuth(
-      this.cfg.socketPath,
-      undefined,
-      { keyRoot: this.cfg.agentDir },
-      this.cfg.rpcTimeoutMs ?? 10_000,
-    )
+    const connectClient = await loadConnectRpcClientSocket(this.cfg.senpiPackageDir)
+    const socket = await connectClient(this.cfg.socketPath, { keyRoot: this.cfg.agentDir })
     this.socket = socket
-    this.protocolInfo = protocol.data ?? {}
 
     socket.on("data", (chunk: Buffer) => {
       this.buffer += chunk.toString("utf8")
@@ -277,6 +273,9 @@ export class SenpiDaemonBridge {
       }
       this.pending.clear()
     })
+
+    const protocol = await this.rpc({ type: "get_protocol_info" }, this.cfg.rpcTimeoutMs ?? 10_000)
+    this.protocolInfo = (protocol.data as Record<string, unknown> | undefined) ?? {}
   }
 
   onPush(listener: (msg: Record<string, unknown>) => void): () => void {

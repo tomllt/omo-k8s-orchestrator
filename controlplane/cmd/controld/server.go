@@ -180,7 +180,13 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 		return nil, nil, err
 	}
 	store := newObjectStore()
-	dispatcher := dispatch.NewDispatcher(cfg.db, broker, pods)
+	dispatcher := dispatch.NewDispatcher(cfg.db, broker, pods,
+		dispatch.WithControlPlaneURL(envOr("CONTROL_PLANE_URL", "http://omo-controlplane.omo-system.svc")),
+		dispatch.WithWorkerTokenSecret(&dispatch.SecretKeyRef{
+			SecretName: envOr("WORKER_TOKEN_SECRET_NAME", "omo-controlplane-secrets"),
+			SecretKey:  envOr("WORKER_TOKEN_SECRET_KEY", "worker-api-token"),
+		}),
+	)
 	authSvc := authz.NewService(cfg.db, authz.Config{})
 	apiSrv := api.NewServer(cfg.db, broker, api.ServerOptions{
 		ObjectStore:  store,

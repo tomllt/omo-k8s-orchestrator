@@ -13,7 +13,7 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app: omo-orchestrator
+              app: omo-controlplane
       ports:
         - protocol: TCP
           port: 8080

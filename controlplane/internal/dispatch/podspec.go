@@ -7,12 +7,25 @@ import (
 	"strings"
 )
 
+// SecretKeyRef points at one key of a Kubernetes Secret.
+type SecretKeyRef struct {
+	SecretName string
+	SecretKey  string
+}
+
 // PodSpecInput holds the immutable attempt identity used to derive a hardened Pod spec.
 type PodSpecInput struct {
 	TaskID    string
 	AttemptID string
 	Fence     int64
 	Image     string
+
+	// ControlPlaneURL, when set, is exposed to the Worker as
+	// CONTROL_PLANE_URL so it can report observations to the control plane.
+	ControlPlaneURL string
+	// WorkerTokenSecret, when set, is exposed as a WORKER_API_TOKEN env
+	// referencing this secret key (never a plain credential value).
+	WorkerTokenSecret *SecretKeyRef
 }
 
 // PodSpec is the hardened Worker Pod specification (Task 13, PRD FR-19).
@@ -24,6 +37,7 @@ type PodSpec struct {
 	ReadOnlyRootFilesystem       bool              `json:"readOnlyRootFilesystem"`
 	Image                        string            `json:"image"`
 	Env                          map[string]string `json:"env"`
+	WorkerTokenSecret            *SecretKeyRef     `json:"workerTokenSecret,omitempty"`
 	LeafIdentityMountPath        string            `json:"leafIdentityMountPath"`
 	LeafIdentitySecretName       string            `json:"leafIdentitySecretName"`
 }
@@ -67,8 +81,17 @@ func sanitizeDNSLabel(s string) string {
 //   - readOnlyRootFilesystem = true
 //   - SENPI_RPC_REQUIRE_TOKEN = "1"
 //   - per-attempt leaf identity mount (never control-plane or DB credentials)
+//   - CONTROL_PLANE_URL only when a control-plane URL is configured
 func BuildHardenedPodSpec(in PodSpecInput) PodSpec {
 	name := DeterministicPodName(in.TaskID, in.AttemptID, in.Fence)
+	env := map[string]string{
+		"SENPI_RPC_REQUIRE_TOKEN": "1",
+		"OMO_TASK_ID":             in.TaskID,
+		"OMO_ATTEMPT_ID":          in.AttemptID,
+	}
+	if in.ControlPlaneURL != "" {
+		env["CONTROL_PLANE_URL"] = in.ControlPlaneURL
+	}
 	return PodSpec{
 		Name: name,
 		Labels: map[string]string{
@@ -81,12 +104,9 @@ func BuildHardenedPodSpec(in PodSpecInput) PodSpec {
 		RunAsNonRoot:                 true,
 		ReadOnlyRootFilesystem:       true,
 		Image:                        in.Image,
-		Env: map[string]string{
-			"SENPI_RPC_REQUIRE_TOKEN": "1",
-			"OMO_TASK_ID":             in.TaskID,
-			"OMO_ATTEMPT_ID":          in.AttemptID,
-		},
-		LeafIdentityMountPath:  "/var/run/omo/leaf-identity",
-		LeafIdentitySecretName: fmt.Sprintf("omo-leaf-%s", sanitizeDNSLabel(in.AttemptID)),
+		Env:                          env,
+		WorkerTokenSecret:            in.WorkerTokenSecret,
+		LeafIdentityMountPath:        "/var/run/omo/leaf-identity",
+		LeafIdentitySecretName:       fmt.Sprintf("omo-leaf-%s", sanitizeDNSLabel(in.AttemptID)),
 	}
 }

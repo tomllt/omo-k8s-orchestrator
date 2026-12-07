@@ -159,7 +159,7 @@ func (c *Client) CreatePod(ctx context.Context, spec dispatch.PodSpec) (dispatch
 			Containers: []containerBody{{
 				Name:  "worker",
 				Image: spec.Image,
-				Env:   sortedEnv(spec.Env),
+				Env:   envVarBodies(spec),
 				VolumeMounts: []volumeMountBody{{
 					Name:      "leaf-identity",
 					MountPath: spec.LeafIdentityMountPath,
@@ -297,18 +297,31 @@ func recordFrom(pod podBody) dispatch.PodRecord {
 
 func boolPtr(b bool) *bool { return &b }
 
-func sortedEnv(env map[string]string) []envVarBody {
-	if len(env) == 0 {
+// envVarBodies serializes the spec's plain env values plus the optional
+// WORKER_API_TOKEN secret reference, sorted by name. Plain values keep the
+// same representation as before.
+func envVarBodies(spec dispatch.PodSpec) []envVarBody {
+	if len(spec.Env) == 0 && spec.WorkerTokenSecret == nil {
 		return nil
 	}
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
+	names := make([]string, 0, len(spec.Env))
+	for k := range spec.Env {
+		names = append(names, k)
 	}
-	sort.Strings(keys)
-	out := make([]envVarBody, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, envVarBody{Name: k, Value: env[k]})
+	if spec.WorkerTokenSecret != nil {
+		names = append(names, "WORKER_API_TOKEN")
+	}
+	sort.Strings(names)
+	out := make([]envVarBody, 0, len(names))
+	for _, k := range names {
+		if k == "WORKER_API_TOKEN" && spec.WorkerTokenSecret != nil {
+			out = append(out, envVarBody{
+				Name:      "WORKER_API_TOKEN",
+				ValueFrom: &envVarSourceBody{SecretKeyRef: secretKeyRefBody{Name: spec.WorkerTokenSecret.SecretName, Key: spec.WorkerTokenSecret.SecretKey}},
+			})
+			continue
+		}
+		out = append(out, envVarBody{Name: k, Value: spec.Env[k]})
 	}
 	return out
 }
@@ -348,8 +361,18 @@ type containerBody struct {
 }
 
 type envVarBody struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
+	Name      string            `json:"name"`
+	Value     string            `json:"value,omitempty"`
+	ValueFrom *envVarSourceBody `json:"valueFrom,omitempty"`
+}
+
+type envVarSourceBody struct {
+	SecretKeyRef secretKeyRefBody `json:"secretKeyRef"`
+}
+
+type secretKeyRefBody struct {
+	Name string `json:"name"`
+	Key  string `json:"key"`
 }
 
 type volumeMountBody struct {

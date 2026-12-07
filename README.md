@@ -1,6 +1,6 @@
 # omo-k8s-orchestrator
 
-将 `omo` + `@code-yeongyu/senpi` 守护进程完整封装为 Docker 镜像并暴露 HTTP/SSE 实时流式接口，提供基于 Kubernetes 的按需服务调度、任务提交、思考/执行过程实时监控、结果接收（含 Webhook 回调）以及超时/空闲自动销毁能力。
+将 `omo` + `@code-yeongyu/senpi` 守护进程完整封装为 Docker 镜像，并由 Go 控制面（`controld`）提供任务提交、调度、实时观测流与产物交付能力。
 
 ## 架构概览
 
@@ -12,21 +12,22 @@
      - `GET /v1/tasks/:taskId/stream`：实时推送 SSE（或 `?format=ndjson`）流式事件。
      - `GET /v1/tasks/:taskId`：查询任务状态与最终结果。
      - `POST /v1/tasks/:taskId/abort`：中止执行中的任务。
+   - 配置 `CONTROL_PLANE_URL`、`WORKER_API_TOKEN`、`OMO_ATTEMPT_ID`、`OMO_TASK_ID` 后，`src/worker/observation-reporter.ts` 以 FIFO 顺序把过程观测上报到控制面 `POST /internal/attempts/{attemptId}/observations`（网络错误与 5xx 按指数退避重试，4xx 判定为永久拒绝），由控制面转成任务事件进入 SSE 流。
    - 支持 `WORKER_IDLE_SHUTDOWN_SEC` 空闲自毁与 `SIGTERM` 优雅停机。
 
-2. **K8S 任务编排控制面 (`Dockerfile.orchestrator` + `src/orchestrator/`)**
-   - **服务调度**：收到 `POST /api/v1/tasks` 后，通过 K8S REST API（In-Cluster ServiceAccount 认证）动态创建隔离的 Worker Pod，自动注入 `activeDeadlineSeconds`、安全上下文、资源配额与过期注解 `omo.dev/expires-at`。
-   - **过程监控**：等待 Pod 就绪后转发任务，并将 Pod 生命周期事件（`pod_status`）与 Worker 实时流事件合并透传给客户端 (`GET /api/v1/tasks/:taskId/stream`)。
-   - **结果接收**：捕获终态事件（`result` / `error`），保存结构化结果，并在配置 `callbackUrl` 时自动推送 Webhook（含重试）。
-   - **双层超时自动销毁**：
-     - 控制面 Reaper 定时扫描：执行超期（`executionTimeoutSec`）立即中止并删除 Pod；任务完成后等待空闲窗口（`idleTimeoutSec`）自动删除 Pod；同时清理带过期注解的孤儿 Pod。
-     - K8S 原生兜底：Worker Pod 携带 `spec.activeDeadlineSeconds`，即使控制面重启也能保证资源回收。
+2. **Go 控制面 (`Dockerfile.controlplane` + `controlplane/`)**
+   - 入口 `controlplane/cmd/controld`：装配认证服务、`/api/v1` 业务路由、任务 SSE 流、内部 Worker 路由、过期扫描器与产物保留清理。
+   - **服务调度**：提交任务后通过 Kubernetes REST API 创建加固 Worker Pod（`automountServiceAccountToken=false`、`runAsNonRoot`、`readOnlyRootFilesystem`、per-attempt 身份卷），`409` 映射为已存在、删除带 UID 前置条件。
+   - **过程监控**：Worker 上报的观测写入任务事件表并推送到 `GET /api/v1/tasks/{taskId}/stream`，支持 `Last-Event-ID` 与 `after` 游标续传。
+   - **产物交付**：补丁与报告写入 S3 兼容存储（SigV4 签名，上传前校验 SHA-256，下载前 HEAD 校验后再签发预签名 URL）。
+   - **数据库**：生产使用 Postgres（`pgx` stdlib 驱动 + `?`→`$n` 重写），测试使用 SQLite 夹具；`AUTO_MIGRATE=1` 在启动时应用带签名的 DDL 并跳过已存在的 schema。
+   - **双层超时回收**：控制面过期扫描器与 Pod `activeDeadlineSeconds` 各自独立生效，控制面重启也不放过期资源。
 
 ## 构建 Docker 镜像
 
 ```bash
 docker build -f Dockerfile.worker -t omo-senpi-worker:latest .
-docker build -f Dockerfile.orchestrator -t omo-k8s-orchestrator:latest .
+docker build -f Dockerfile.controlplane -t omo-controlplane:latest .
 ```
 
 ## 部署到 Kubernetes
@@ -35,32 +36,39 @@ docker build -f Dockerfile.orchestrator -t omo-k8s-orchestrator:latest .
 kubectl apply -f k8s/namespace.yaml
 kubectl apply -f k8s/rbac.yaml
 kubectl apply -f k8s/worker-networkpolicy.yaml
-kubectl apply -f k8s/orchestrator-deployment.yaml
+kubectl apply -f k8s/controlplane-deployment.yaml
 ```
+
+`k8s/controlplane-deployment.yaml` 引用 Secret `omo-controlplane-secrets` 中的 `database-url`、`jwt-secret`、`worker-api-token`（以及可选的 `s3-endpoint`、`s3-access-key`、`s3-secret-key`）。旧的 Bun 编排器镜像 `omo-k8s-orchestrator` 已退役，清单中不再部署它。
 
 ## 提交任务与实时监听示例
 
 ```bash
-# 1. 提交任务并调度独立 Worker Pod
-curl -sS -X POST http://omo-orchestrator.omo-system.svc/api/v1/tasks \
+# 1. 登录取 JWT
+TOKEN=$(curl -sS -X POST http://omo-controlplane.omo-system.svc/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{
-    "mode": "bash",
-    "command": "echo hello && sleep 1 && echo done",
-    "executionTimeoutSec": 60,
-    "idleTimeoutSec": 15,
-    "callbackUrl": "https://your-service/webhook/omo"
-  }'
+  -d '{"email":"you@example.test","password":"…"}' | jq -r .accessToken)
 
-# 2. 实时订阅思考/工具/命令执行流（SSE）
-curl -N http://omo-orchestrator.omo-system.svc/api/v1/tasks/<taskId>/stream
+# 2. 提交任务（需要 Idempotency-Key，任务进入队列后由调度器创建 Worker Pod）
+curl -sS -X POST http://omo-controlplane.omo-system.svc/api/v1/projects/<projectId>/tasks \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"repoUrl":"https://example.test/r.git","baseCommit":"<40-hex>","description":"fix the flaky test","category":"bugfix"}'
 
-# 3. 查询最终结果与 Pod 回收状态
-curl -sS http://omo-orchestrator.omo-system.svc/api/v1/tasks/<taskId>
+# 3. 实时订阅观测流（SSE，支持断线续传）
+curl -N -H "Authorization: Bearer $TOKEN" \
+  http://omo-controlplane.omo-system.svc/api/v1/tasks/<taskId>/stream
+
+# 4. 查询任务状态
+curl -sS -H "Authorization: Bearer $TOKEN" \
+  http://omo-controlplane.omo-system.svc/api/v1/tasks/<taskId>
 ```
 
 ## 本地测试
 
 ```bash
+cd controlplane && TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./...
+cd console && bun test
 bun test test/
 ```

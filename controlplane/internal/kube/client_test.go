@@ -214,6 +214,86 @@ func TestCreatePodSendsHardenedSpecAndReturnsUID(t *testing.T) {
 	}
 }
 
+func TestCreatePodInjectsWorkerTokenSecretRef(t *testing.T) {
+	f := startFakeAPIServer(t)
+
+	spec := testSpec()
+	spec.WorkerTokenSecret = &dispatch.SecretKeyRef{SecretName: "omo-controlplane-secrets", SecretKey: "worker-api-token"}
+	if _, err := f.client().CreatePod(context.Background(), spec); err != nil {
+		t.Fatalf("CreatePod: %v", err)
+	}
+
+	ref, ok := findEnvEntry(t, f.createB, "WORKER_API_TOKEN")
+	if !ok {
+		t.Fatal("no WORKER_API_TOKEN entry in create body")
+	}
+	if ref["value"] != nil {
+		t.Fatalf("WORKER_API_TOKEN must have no plain value, got %v", ref["value"])
+	}
+	vf, _ := ref["valueFrom"].(map[string]any)
+	skr, _ := vf["secretKeyRef"].(map[string]any)
+	if skr == nil || skr["name"] != "omo-controlplane-secrets" || skr["key"] != "worker-api-token" {
+		t.Fatalf("WORKER_API_TOKEN valueFrom = %v, want secretKeyRef {name: omo-controlplane-secrets key: worker-api-token}", ref)
+	}
+
+	// The plain-value entries stay exactly as before, still sorted by name.
+	want := []string{"OMO_ATTEMPT_ID", "OMO_TASK_ID", "SENPI_RPC_REQUIRE_TOKEN", "WORKER_API_TOKEN"}
+	var names []string
+	for _, e := range containerEnv(t, f.createB) {
+		names = append(names, e["name"].(string))
+	}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("env names = %v, want sorted %v", names, want)
+	}
+}
+
+func TestCreatePodWithoutWorkerTokenSecretOmitsEntry(t *testing.T) {
+	f := startFakeAPIServer(t)
+
+	if _, err := f.client().CreatePod(context.Background(), testSpec()); err != nil {
+		t.Fatalf("CreatePod: %v", err)
+	}
+	if _, present := findEnvEntry(t, f.createB, "WORKER_API_TOKEN"); present {
+		t.Fatal("no WORKER_API_TOKEN entry expected without WorkerTokenSecret")
+	}
+}
+
+func containerEnv(t *testing.T, body map[string]any) []map[string]any {
+	t.Helper()
+	spec, _ := body["spec"].(map[string]any)
+	if spec == nil {
+		t.Fatal("create body has no spec")
+	}
+	containers, _ := spec["containers"].([]any)
+	if len(containers) != 1 {
+		t.Fatalf("containers = %v, want one", containers)
+	}
+	c, _ := containers[0].(map[string]any)
+	if c == nil {
+		t.Fatal("container is not an object")
+	}
+	env, _ := c["env"].([]any)
+	out := make([]map[string]any, 0, len(env))
+	for _, e := range env {
+		m, _ := e.(map[string]any)
+		if m == nil {
+			t.Fatalf("env entry is not an object: %v", e)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func findEnvEntry(t *testing.T, body map[string]any, name string) (map[string]any, bool) {
+	t.Helper()
+	for _, e := range containerEnv(t, body) {
+		if e["name"] == name {
+			return e, true
+		}
+	}
+	return nil, false
+}
+
 func TestGetPodMapsLabelsToRecord(t *testing.T) {
 	f := startFakeAPIServer(t, podFixture{
 		name: "omo-w-att-1-abc",

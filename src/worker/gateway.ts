@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs"
 import { formatNdjsonEvent, formatSseEvent } from "../shared/sse.ts"
 import type { StreamEvent, TaskMode, TaskPhase, TaskResultPayload, TaskSubmitRequest } from "../shared/types.ts"
 import { DEFAULT_MIRROR_TYPES, normalizeSenpiPushRecord, type SenpiDaemonBridge } from "./senpi-rpc-client.ts"
+import type { ObservationReporter } from "./observation-reporter.ts"
 
 interface WorkerTaskState {
   taskId: string
@@ -29,6 +30,8 @@ export interface WorkerGatewayOptions {
   hostname?: string
   /** Optional auth bearer token required on /v1/* endpoints. */
   apiToken?: string
+  /** Optional observation reporter receiving every emitted stream event. */
+  observationReporter?: ObservationReporter
   /** Optional idle auto-shutdown callback when no tasks are running for N ms. */
   idleShutdownMs?: number
   onIdleShutdown?: () => void
@@ -110,6 +113,16 @@ export class WorkerGatewayServer {
     task.events.push(event)
     for (const sub of task.subscribers) {
       sub(event)
+    }
+    if (this.opts.observationReporter) {
+      this.opts.observationReporter.enqueue({
+        type,
+        phase: typeof data.phase === "string" ? data.phase : undefined,
+        tool: typeof data.toolName === "string" ? data.toolName : undefined,
+        durationMs: typeof data.durationMs === "number" ? data.durationMs : undefined,
+        summary: typeof data.summary === "string" ? data.summary : undefined,
+      })
+      void this.opts.observationReporter.flush()
     }
     return event
   }

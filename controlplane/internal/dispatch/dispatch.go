@@ -59,16 +59,38 @@ type Dispatcher struct {
 	broker  *events.Broker
 	pods    PodClient
 	claimed map[string]bool // tracks late/revoked UIDs claimed once (Task 171)
+
+	controlPlaneURL   string        // exposed to Workers as CONTROL_PLANE_URL when set
+	workerTokenSecret *SecretKeyRef // exposed to Workers as WORKER_API_TOKEN when set
+}
+
+// Option configures a Dispatcher in NewDispatcher.
+type Option func(*Dispatcher)
+
+// WithControlPlaneURL sets the control-plane URL Workers report observations
+// to. Empty (the default) emits no CONTROL_PLANE_URL env.
+func WithControlPlaneURL(url string) Option {
+	return func(d *Dispatcher) { d.controlPlaneURL = url }
+}
+
+// WithWorkerTokenSecret sets the Secret key the Worker reads its API token
+// from. Nil (the default) emits no WORKER_API_TOKEN env.
+func WithWorkerTokenSecret(ref *SecretKeyRef) Option {
+	return func(d *Dispatcher) { d.workerTokenSecret = ref }
 }
 
 // NewDispatcher constructs a Dispatcher.
-func NewDispatcher(db *sql.DB, broker *events.Broker, pods PodClient) *Dispatcher {
-	return &Dispatcher{
+func NewDispatcher(db *sql.DB, broker *events.Broker, pods PodClient, opts ...Option) *Dispatcher {
+	d := &Dispatcher{
 		db:      db,
 		broker:  broker,
 		pods:    pods,
 		claimed: make(map[string]bool),
 	}
+	for _, opt := range opts {
+		opt(d)
+	}
+	return d
 }
 
 // CommitLaunchIntent atomically allocates a monotonic fence, inserts the
@@ -232,10 +254,12 @@ func (d *Dispatcher) SendCreateOrRecover(ctx context.Context, taskID, attemptID 
 	}
 
 	spec := BuildHardenedPodSpec(PodSpecInput{
-		TaskID:    taskID,
-		AttemptID: attemptID,
-		Fence:     fence,
-		Image:     intent.Image,
+		TaskID:            taskID,
+		AttemptID:         attemptID,
+		Fence:             fence,
+		Image:             intent.Image,
+		ControlPlaneURL:   d.controlPlaneURL,
+		WorkerTokenSecret: d.workerTokenSecret,
 	})
 
 	rec, err := d.pods.CreatePod(ctx, spec)

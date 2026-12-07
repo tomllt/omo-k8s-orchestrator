@@ -59,9 +59,11 @@ var signedRestTables = []restTable{
 			{"trust_domain", "text", true},
 			{"status", "text", true},
 			{"max_concurrency", "integer", true},
+			{"version", "integer", true},
+			{"allowed_resource_profiles", "text", false},
 			{"created_at", "text", true},
 		},
-		pgTypes: []string{"text", "text", "text", "text", "text", "int", "timestamptz"},
+		pgTypes: []string{"text", "text", "text", "text", "text", "int", "bigint", "jsonb", "timestamptz"},
 	},
 	{
 		name: "project_repos",
@@ -70,8 +72,9 @@ var signedRestTables = []restTable{
 			{"repo_url", "text", true},
 			{"default_branch", "text", true},
 			{"write_policy", "text", true},
+			{"allowed", "boolean", true},
 		},
-		pgTypes: []string{"text", "text", "text", "text"},
+		pgTypes: []string{"text", "text", "text", "text", "boolean"},
 		fks:     []signedForeignKey{{"project_id", "projects", "id"}},
 	},
 	{
@@ -110,7 +113,7 @@ var signedRestTables = []restTable{
 			{"template_id", "text", true},
 			{"template_version", "text", true},
 		},
-		pgTypes: []string{"text", "text", "text", "text"},
+		pgTypes: []string{"text", "text", "text", "text", "boolean"},
 		fks:     []signedForeignKey{{"project_id", "projects", "id"}},
 	},
 	{
@@ -148,6 +151,7 @@ var signedRestTables = []restTable{
 			{"payload", "text", true},
 		},
 		pgTypes: []string{"text", "text", "bigint", "text", "timestamptz", "jsonb"},
+		fks: []signedForeignKey{{"task_id", "attempts", "task_id"}, {"attempt_id", "attempts", "id"}},
 	},
 	{
 		name: "commands",
@@ -168,7 +172,11 @@ var signedRestTables = []restTable{
 			"text", "text", "text", "text", "text", "text",
 			"text", "text", "jsonb", "timestamptz", "timestamptz",
 		},
-		fks: []signedForeignKey{{"task_id", "tasks", "id"}},
+		fks: []signedForeignKey{
+			{"task_id", "attempts", "task_id"},
+			{"attempt_id", "attempts", "id"},
+			{"task_id", "tasks", "id"},
+		},
 	},
 	{
 		name: "artifacts",
@@ -269,8 +277,8 @@ INSERT INTO users (id, email, password_hash, status)
 VALUES ('usr_rest_fk2', 'rest-fk2@example.test', 'hash', 'active');
 INSERT INTO projects (id, name, org, trust_domain)
 VALUES ('prj_rest_fk', 'Rest FK', 'org', 'example.test');
-INSERT INTO tasks (id, project_id, status)
-VALUES ('tsk_rest_fk', 'prj_rest_fk', 'queued');
+INSERT INTO tasks (id, project_id, status, template_id, template_version, template_hash)
+VALUES ('tsk_rest_fk', 'prj_rest_fk', 'queued', 'tpl1', 'v1', 'h1');
 `
 
 	// One fresh database per case so the control row and the violating row
@@ -297,7 +305,7 @@ VALUES ('tsk_rest_fk', 'prj_rest_fk', 'queued');
 		{
 			name:    "repo_locks.task_id",
 			control: `INSERT INTO repo_locks (project_id, repo_url, task_id) VALUES ('prj_rest_fk', 'https://example.test/repo.git', 'tsk_rest_fk')`,
-			invalid: `INSERT INTO repo_locks (project_id, repo_url, task_id) VALUES ('prj_rest_fk', 'https://example.test/repo.git', 'tsk_rest_absent')`,
+			invalid: `INSERT INTO repo_locks (project_id, repo_url, task_id) VALUES ('prj_rest_fk', 'https://example.test/repo-other.git', 'tsk_rest_absent')`,
 			fk:      signedForeignKey{"task_id", "tasks", "id"},
 		},
 		{
@@ -321,7 +329,7 @@ VALUES ('tsk_rest_fk', 'prj_rest_fk', 'queued');
 		{
 			name:    "task_reviews.reviewer_id",
 			control: `INSERT INTO task_reviews (id, task_id, reviewer_id, decision) VALUES ('rev_rest_reviewer_ok', 'tsk_rest_fk', 'usr_rest_fk', 'accepted')`,
-			invalid: `INSERT INTO task_reviews (id, task_id, reviewer_id, decision) VALUES ('rev_rest_reviewer_bad', 'tsk_rest_fk', 'usr_rest_absent', 'accepted')`,
+			invalid: `INSERT INTO task_reviews (id, task_id, reviewer_id, decision) VALUES ('rev_rest_reviewer_bad', 'tsk_rest_fk', 'usr_rest_absent', 'rejected')`,
 			fk:      signedForeignKey{"reviewer_id", "users", "id"},
 		},
 	} {
@@ -386,14 +394,25 @@ func TestPostgresDDLDeclaresRemainingTables(t *testing.T) {
 				}
 			}
 
+			bodyText := postgresTableBody(t, body, tc.name)
 			for _, fk := range tc.fks {
+				if fk.RefTable == "attempts" {
+					if !strings.Contains(bodyText, "FOREIGN KEY (task_id, attempt_id) REFERENCES attempts(task_id, id)") {
+						t.Fatalf("%s %s missing composite FK to attempts(task_id, id)", postgresMigration, tc.name)
+					}
+					continue
+				}
 				if !referencesTable(columns[fk.Column], fk.RefTable) {
 					t.Fatalf("%s %s.%s = %q, want REFERENCES %s(%s)",
 						postgresMigration, tc.name, fk.Column, columns[fk.Column], fk.RefTable, fk.RefColumn)
 				}
 			}
-			if got, want := strings.Count(strings.ToUpper(postgresTableBody(t, body, tc.name)), "REFERENCES"), len(tc.fks); got != want {
-				t.Fatalf("%s %s declares %d REFERENCES, want %d", postgresMigration, tc.name, got, want)
+			wantRefs := len(tc.fks)
+			if tc.name == "task_events" || tc.name == "commands" {
+				wantRefs-- // composite FK (task_id, attempt_id) is one REFERENCES clause
+			}
+			if got := strings.Count(strings.ToUpper(bodyText), "REFERENCES"); got != wantRefs {
+				t.Fatalf("%s %s declares %d REFERENCES, want %d", postgresMigration, tc.name, got, wantRefs)
 			}
 
 			t.Logf("%s declares %s columns (%d): %s; foreign keys %v",

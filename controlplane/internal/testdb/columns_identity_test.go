@@ -33,6 +33,8 @@ var signedProjectColumns = []signedColumn{
 	{"trust_domain", "text", true},
 	{"status", "text", true},
 	{"max_concurrency", "integer", true},
+	{"version", "integer", true},
+	{"allowed_resource_profiles", "text", false},
 	{"created_at", "text", true},
 }
 
@@ -42,6 +44,7 @@ var signedProjectRepoColumns = []signedColumn{
 	{"repo_url", "text", true},
 	{"default_branch", "text", true},
 	{"write_policy", "text", true},
+	{"allowed", "boolean", true},
 }
 
 // signedProjectMemberColumns is the PRD 13.1 project_members definition
@@ -75,12 +78,12 @@ var signedIdentityTables = []identityTable{
 	{
 		name:    "projects",
 		columns: signedProjectColumns,
-		pgTypes: []string{"text", "text", "text", "text", "text", "int", "timestamptz"},
+		pgTypes: []string{"text", "text", "text", "text", "text", "int", "bigint", "jsonb", "timestamptz"},
 	},
 	{
 		name:    "project_repos",
 		columns: signedProjectRepoColumns,
-		pgTypes: []string{"text", "text", "text", "text"},
+		pgTypes: []string{"text", "text", "text", "text", "boolean"},
 		fks:     []signedForeignKey{{"project_id", "projects", "id"}},
 	},
 	{

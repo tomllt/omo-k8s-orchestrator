@@ -1,5 +1,8 @@
 node_modules/
 *.sqlite
+*.sqlite-shm
+*.sqlite-wal
 .omo-tmp/
+.tmp/
 controlplane/internal/.omo/
 .omo/tmp-*.db

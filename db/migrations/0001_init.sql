@@ -1,19 +1,8 @@
 -- 0001_init.sql - authoritative Postgres DDL for the OMO orchestration
--- platform (PRD 13.1).
---
--- Scope of this migration unit: the 15 core table names, their primary keys,
--- the full PRD 13.1 column sets of all fifteen tables with their foreign keys,
--- the tasks_template_binding_check, the unnamed task_reviews unique key from
--- 13.1, the three PRD 13.2 named unique keys on tasks, attempts and artifacts,
--- and the enumerated CHECK constraints on users.status, tasks.status,
--- attempts.status, commands.state, artifacts.kind and task_reviews.decision.
--- Secondary indexes (PRD 13.1's task_events cursor index) and cross-row
--- constraints are added by later units; do not infer the final 13.2 contract
--- from this file yet.
+-- platform (PRD 13.1, 13.2 and M0 signoff §2-§7).
 --
 -- The SQLite test fixture in db/migrations/sqlite/0001_init.sql is derived
--- from this file and must declare the same table set (guarded by
--- controlplane/internal/testdb/ddl_test.go).
+-- from this file and must declare the same table, column, key and CHECK set.
 
 -- Control-plane users (identity source of truth).
 CREATE TABLE users (
@@ -30,7 +19,7 @@ CREATE TABLE users (
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
 
--- Projects (organisation, trust domain, status).
+-- Projects (organisation, trust domain, status, optimistic version, resource profiles).
 CREATE TABLE projects (
   id            text PRIMARY KEY,
   name          text NOT NULL,
@@ -38,6 +27,8 @@ CREATE TABLE projects (
   trust_domain  text NOT NULL,
   status        text NOT NULL DEFAULT 'active',
   max_concurrency int NOT NULL DEFAULT 2,
+  version       bigint NOT NULL DEFAULT 0,
+  allowed_resource_profiles jsonb,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 
@@ -47,6 +38,7 @@ CREATE TABLE project_repos (
   repo_url      text NOT NULL,
   default_branch text NOT NULL,
   write_policy  text NOT NULL DEFAULT 'single_writer',
+  allowed       boolean NOT NULL DEFAULT true,
   PRIMARY KEY (project_id, repo_url)
 );
 
@@ -90,14 +82,8 @@ CREATE TABLE templates (
   PRIMARY KEY (id, version)
 );
 
--- Tasks (template may be empty until classification binds one).
--- PRD 13.2 named unique key tasks_project_idempotency_key; exact column list
--- from the 13.1 tasks definition and FR-6:
---   UNIQUE (project_id, idempotency_key)
---
--- last_event_cursor is the highest cursor allocated to this task's event log;
--- retention_pruned_through is the highest cursor deleted by retention and
--- starts at 0 (plan task 3 card). Neither is derived with MAX().
+-- Tasks (template may be empty only for needs_classification or
+-- rejected/classification_timeout per M0 §3 truth table).
 CREATE TABLE tasks (
   id            text PRIMARY KEY,
   project_id    text NOT NULL REFERENCES projects(id),
@@ -118,10 +104,25 @@ CREATE TABLE tasks (
   finished_at   timestamptz,
   last_event_cursor bigint NOT NULL DEFAULT 0,
   retention_pruned_through bigint NOT NULL DEFAULT 0,
+  terminal_reason text,
+  queued_deadline timestamptz,
+  execution_input jsonb,
+  submission_fingerprint text,
+  submitted_by  text REFERENCES users(id),
+  retries_review_id text,
   CONSTRAINT tasks_project_idempotency_key UNIQUE (project_id, idempotency_key),
-  -- PRD 13.1 tasks: needs_classification is the only status that must not have
-  -- a bound template yet.
-  CONSTRAINT tasks_template_binding_check CHECK (status <> 'needs_classification' OR template_id IS NULL),
+  -- M0 §3 template-binding truth table (no SQL NULL escape on terminal_reason).
+  CONSTRAINT tasks_template_binding_check CHECK (
+    (
+      (status = 'needs_classification' OR (status = 'rejected' AND COALESCE(terminal_reason, '') = 'classification_timeout'))
+      AND template_id IS NULL AND template_version IS NULL AND template_hash IS NULL
+    )
+    OR (
+      status <> 'needs_classification'
+      AND NOT (status = 'rejected' AND COALESCE(terminal_reason, '') = 'classification_timeout')
+      AND template_id IS NOT NULL AND template_version IS NOT NULL AND template_hash IS NOT NULL
+    )
+  ),
   -- PRD 9.1 task state machine, verbatim.
   CONSTRAINT tasks_status_check CHECK (status IN (
     'needs_classification', 'queued', 'starting', 'running', 'succeeded',
@@ -131,9 +132,6 @@ CREATE TABLE tasks (
 );
 
 -- Attempts (launch intent, three-phase clocks, cost attribution).
--- PRD 13.2 #2 (attempts.fence is monotonic) with the exact column list from
--- the 13.1 attempts definition:
---   UNIQUE (task_id, fence)
 CREATE TABLE attempts (
   id            text PRIMARY KEY,
   task_id       text NOT NULL REFERENCES tasks(id),
@@ -151,6 +149,7 @@ CREATE TABLE attempts (
   core_seconds     numeric(12,3),
   created_at    timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT attempts_task_fence_key UNIQUE (task_id, fence),
+  CONSTRAINT attempts_task_id_id_key UNIQUE (task_id, id),
   -- PRD 9.2 attempt state machine, verbatim.
   CONSTRAINT attempts_status_check CHECK (status IN (
     'planned', 'launching', 'bound', 'active', 'completed', 'failed',
@@ -168,9 +167,11 @@ CREATE TABLE repo_locks (
   PRIMARY KEY (project_id, repo_url, task_id)
 );
 
+CREATE UNIQUE INDEX repo_locks_single_unreleased_idx
+  ON repo_locks (project_id, repo_url)
+  WHERE released_at IS NULL;
+
 -- Events (attempt_id nullable: queue/classification events precede attempts).
--- PRD 13.2 constraint name: task_events_pkey. The cursor is a per-task
--- monotonic counter allocated in the inserting transaction, never from MAX().
 CREATE TABLE task_events (
   task_id text NOT NULL,
   attempt_id text,
@@ -178,7 +179,9 @@ CREATE TABLE task_events (
   type text NOT NULL,
   at timestamptz NOT NULL,
   payload jsonb NOT NULL,
-  CONSTRAINT task_events_pkey PRIMARY KEY (task_id, cursor)
+  CONSTRAINT task_events_pkey PRIMARY KEY (task_id, cursor),
+  CONSTRAINT task_events_attempt_id_nonempty_check CHECK (attempt_id IS NULL OR attempt_id <> ''),
+  CONSTRAINT task_events_task_attempt_fkey FOREIGN KEY (task_id, attempt_id) REFERENCES attempts(task_id, id)
 );
 
 -- Commands (attempt_id nullable: queue-time cancel precedes attempts).
@@ -194,17 +197,15 @@ CREATE TABLE commands (
   payload jsonb,
   recorded_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  -- PRD 9.3 receipt states: FR-29 says six (recorded, accepted, applied,
-  -- completed, rejected, unknown); 9.3's "five" prose contradicts its graph.
+  CONSTRAINT commands_attempt_id_nonempty_check CHECK (attempt_id IS NULL OR attempt_id <> ''),
+  CONSTRAINT commands_task_attempt_fkey FOREIGN KEY (task_id, attempt_id) REFERENCES attempts(task_id, id),
+  -- PRD 9.3 receipt states (M0 §3 six states).
   CONSTRAINT commands_state_check CHECK (state IN (
     'recorded', 'accepted', 'applied', 'completed', 'rejected', 'unknown'
   ))
 );
 
 -- Artifacts (stored per attempt).
--- PRD 13.2 #6: artifacts are unique by (task_id, attempt_id, kind); a repeated
--- write returns 409. Column list from 13.1; the unique key from 13.2:
---   UNIQUE (task_id, attempt_id, kind)
 CREATE TABLE artifacts (
   id text PRIMARY KEY,
   task_id text NOT NULL REFERENCES tasks(id),
@@ -231,6 +232,14 @@ CREATE TABLE task_reviews (
   -- PRD 13.1 task_reviews.decision comment: accepted | rejected.
   CONSTRAINT task_reviews_decision_check CHECK (decision IN ('accepted', 'rejected'))
 );
+
+CREATE UNIQUE INDEX task_reviews_single_accepted_idx
+  ON task_reviews (task_id, decision)
+  WHERE decision = 'accepted';
+
+ALTER TABLE tasks
+  ADD CONSTRAINT tasks_retries_review_id_fkey
+  FOREIGN KEY (retries_review_id) REFERENCES task_reviews(id);
 
 -- Audit log (append-only ledger for write operations).
 CREATE TABLE audit_log (

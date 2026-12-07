@@ -49,8 +49,14 @@ var enumeratedColumns = []struct {
 			return err
 		},
 		insert: func(ctx context.Context, db *sql.DB, i int, value string) error {
+			if value == "needs_classification" {
+				_, err := db.ExecContext(ctx,
+					`INSERT INTO tasks (id, project_id, idempotency_key, status) VALUES (?, ?, ?, ?)`,
+					fmt.Sprintf("tsk_checks_%d", i), "prj_checks", fmt.Sprintf("idem_checks_%d", i), value)
+				return err
+			}
 			_, err := db.ExecContext(ctx,
-				`INSERT INTO tasks (id, project_id, idempotency_key, status) VALUES (?, ?, ?, ?)`,
+				`INSERT INTO tasks (id, project_id, idempotency_key, status, template_id, template_version, template_hash) VALUES (?, ?, ?, ?, 'tpl1', 'v1', 'h1')`,
 				fmt.Sprintf("tsk_checks_%d", i), "prj_checks", fmt.Sprintf("idem_checks_%d", i), value)
 			return err
 		},
@@ -69,7 +75,7 @@ var enumeratedColumns = []struct {
 				return err
 			}
 			_, err := db.ExecContext(ctx,
-				`INSERT INTO tasks (id, project_id, status) VALUES ('tsk_checks_attempts', 'prj_checks', 'queued')`)
+				`INSERT INTO tasks (id, project_id, status, template_id, template_version, template_hash) VALUES ('tsk_checks_attempts', 'prj_checks', 'queued', 'tpl1', 'v1', 'h1')`)
 			return err
 		},
 		insert: func(ctx context.Context, db *sql.DB, i int, value string) error {
@@ -90,7 +96,7 @@ var enumeratedColumns = []struct {
 				return err
 			}
 			_, err := db.ExecContext(ctx,
-				`INSERT INTO tasks (id, project_id, status) VALUES ('tsk_checks_commands', 'prj_checks', 'queued')`)
+				`INSERT INTO tasks (id, project_id, status, template_id, template_version, template_hash) VALUES ('tsk_checks_commands', 'prj_checks', 'queued', 'tpl1', 'v1', 'h1')`)
 			return err
 		},
 		insert: func(ctx context.Context, db *sql.DB, i int, value string) error {
@@ -111,7 +117,7 @@ var enumeratedColumns = []struct {
 				return err
 			}
 			_, err := db.ExecContext(ctx,
-				`INSERT INTO tasks (id, project_id, status) VALUES ('tsk_checks_artifacts', 'prj_checks', 'queued')`)
+				`INSERT INTO tasks (id, project_id, status, template_id, template_version, template_hash) VALUES ('tsk_checks_artifacts', 'prj_checks', 'queued', 'tpl1', 'v1', 'h1')`)
 			return err
 		},
 		insert: func(ctx context.Context, db *sql.DB, i int, value string) error {
@@ -134,7 +140,7 @@ var enumeratedColumns = []struct {
 				return err
 			}
 			if _, err := db.ExecContext(ctx,
-				`INSERT INTO tasks (id, project_id, status) VALUES ('tsk_checks_reviews', 'prj_checks', 'queued')`); err != nil {
+				`INSERT INTO tasks (id, project_id, status, template_id, template_version, template_hash) VALUES ('tsk_checks_reviews', 'prj_checks', 'queued', 'tpl1', 'v1', 'h1')`); err != nil {
 				return err
 			}
 			_, err := db.ExecContext(ctx,

@@ -43,7 +43,7 @@ var uniqueKeyCases = []struct {
 		name:     "tasks_project_idempotency_key",
 		columns:  []string{"project_id", "idempotency_key"},
 		base:     map[string]any{"project_id": "prj_unique_key", "idempotency_key": "idem-1"},
-		extra:    map[string]any{"status": "queued"},
+		extra:    map[string]any{"status": "queued", "template_id": "tpl1", "template_version": "v1", "template_hash": "h1"},
 		control:  map[string]any{"project_id": "prj_unique_key_other", "idempotency_key": "idem-1"},
 		idPrefix: "tsk_unique_key",
 		seed: func(ctx context.Context, db *sql.DB) error {
@@ -65,7 +65,7 @@ var uniqueKeyCases = []struct {
 				return err
 			}
 			_, err := db.ExecContext(ctx,
-				`INSERT INTO tasks (id, project_id, status) VALUES ('tsk_unique_key', 'prj_unique_key', 'queued')`)
+				`INSERT INTO tasks (id, project_id, status, template_id, template_version, template_hash) VALUES ('tsk_unique_key', 'prj_unique_key', 'queued', 'tpl1', 'v1', 'h1')`)
 			return err
 		},
 	},
@@ -82,7 +82,7 @@ var uniqueKeyCases = []struct {
 				return err
 			}
 			_, err := db.ExecContext(ctx,
-				`INSERT INTO tasks (id, project_id, status) VALUES ('tsk_unique_key', 'prj_unique_key', 'queued')`)
+				`INSERT INTO tasks (id, project_id, status, template_id, template_version, template_hash) VALUES ('tsk_unique_key', 'prj_unique_key', 'queued', 'tpl1', 'v1', 'h1')`)
 			return err
 		},
 	},

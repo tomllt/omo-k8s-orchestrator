@@ -56,6 +56,12 @@ var signedTaskColumns = []signedColumn{
 	{"finished_at", "text", false},
 	{"last_event_cursor", "integer", true},
 	{"retention_pruned_through", "integer", true},
+	{"terminal_reason", "text", false},
+	{"queued_deadline", "text", false},
+	{"execution_input", "text", false},
+	{"submission_fingerprint", "text", false},
+	{"submitted_by", "text", false},
+	{"retries_review_id", "text", false},
 }
 
 // signedAttemptColumns is the PRD 13.1 attempts definition verbatim, in
@@ -119,26 +125,34 @@ func TestTasksAndAttemptsForeignKeys(t *testing.T) {
 	t.Run("declared", func(t *testing.T) {
 		for _, tc := range []struct {
 			table string
-			want  signedForeignKey
+			want  []signedForeignKey
 		}{
-			{"tasks", signedForeignKey{"project_id", "projects", "id"}},
-			{"attempts", signedForeignKey{"task_id", "tasks", "id"}},
+			{"tasks", []signedForeignKey{
+				{"project_id", "projects", "id"},
+				{"retries_review_id", "task_reviews", "id"},
+				{"submitted_by", "users", "id"},
+			}},
+			{"attempts", []signedForeignKey{{"task_id", "tasks", "id"}}},
 		} {
 			got := sqliteForeignKeys(t, db.Handle, tc.table)
-			if len(got) != 1 || got[0] != tc.want {
-				t.Fatalf("%s foreign keys = %v, want exactly [%v]", tc.table, got, tc.want)
+			sort.Slice(got, func(i, j int) bool { return got[i].Column < got[j].Column })
+			if len(got) != len(tc.want) {
+				t.Fatalf("%s foreign keys = %v, want %v", tc.table, got, tc.want)
 			}
-			t.Logf("%s declares FOREIGN KEY (%s) REFERENCES %s(%s)",
-				tc.table, got[0].Column, got[0].RefTable, got[0].RefColumn)
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Fatalf("%s foreign keys = %v, want %v", tc.table, got, tc.want)
+				}
+			}
 		}
 	})
 
 	t.Run("enforced", func(t *testing.T) {
 		mustExec(t, db.Handle, `INSERT INTO projects (id, name, org, trust_domain) VALUES ('prj_columns_fk', 'Columns FK', 'org', 'example.test')`)
-		mustExec(t, db.Handle, `INSERT INTO tasks (id, project_id, status) VALUES ('tsk_columns_fk', 'prj_columns_fk', 'queued')`)
+		mustExec(t, db.Handle, `INSERT INTO tasks (id, project_id, status, template_id, template_version, template_hash) VALUES ('tsk_columns_fk', 'prj_columns_fk', 'queued', 'tpl1', 'v1', 'h1')`)
 
 		_, err := db.Handle.ExecContext(ctx,
-			`INSERT INTO tasks (id, project_id, status) VALUES ('tsk_columns_bad_fk', 'prj_columns_absent', 'queued')`)
+			`INSERT INTO tasks (id, project_id, status, template_id, template_version, template_hash) VALUES ('tsk_columns_bad_fk', 'prj_columns_absent', 'queued', 'tpl1', 'v1', 'h1')`)
 		if err == nil || !isSQLiteConstraintViolation(err) {
 			t.Fatalf("task with unknown project_id error = %v, want a FOREIGN KEY violation", err)
 		}
@@ -172,7 +186,7 @@ func TestTasksTemplateBindingCheck(t *testing.T) {
 		t.Fatalf("tasks does not declare CONSTRAINT tasks_template_binding_check CHECK; declared named checks: %v",
 			sortedCheckNames(checks))
 	}
-	const wantExpr = "status <> 'needs_classification' OR template_id IS NULL"
+	const wantExpr = "((status = 'needs_classification' OR (status = 'rejected' AND COALESCE(terminal_reason, '') = 'classification_timeout')) AND template_id IS NULL AND template_version IS NULL AND template_hash IS NULL) OR (status <> 'needs_classification' AND NOT (status = 'rejected' AND COALESCE(terminal_reason, '') = 'classification_timeout') AND template_id IS NOT NULL AND template_version IS NOT NULL AND template_hash IS NOT NULL)"
 	if got, want := parity.CanonicalCheck(expr), parity.CanonicalCheck(wantExpr); got != want {
 		t.Fatalf("tasks_template_binding_check = %q (canonical %q), want %q (canonical %q)", expr, got, wantExpr, want)
 	}
@@ -236,7 +250,7 @@ func TestPostgresDDLDeclaresTasksAndAttemptsColumns(t *testing.T) {
 		t.Fatalf("%s does not declare CONSTRAINT tasks_template_binding_check CHECK; declared named checks: %v",
 			postgresMigration, sortedCheckNames(checks))
 	}
-	const wantExpr = "status <> 'needs_classification' OR template_id IS NULL"
+	const wantExpr = "((status = 'needs_classification' OR (status = 'rejected' AND COALESCE(terminal_reason, '') = 'classification_timeout')) AND template_id IS NULL AND template_version IS NULL AND template_hash IS NULL) OR (status <> 'needs_classification' AND NOT (status = 'rejected' AND COALESCE(terminal_reason, '') = 'classification_timeout') AND template_id IS NOT NULL AND template_version IS NOT NULL AND template_hash IS NOT NULL)"
 	if got, want := parity.CanonicalCheck(expr), parity.CanonicalCheck(wantExpr); got != want {
 		t.Fatalf("%s tasks_template_binding_check = %q (canonical %q), want %q (canonical %q)",
 			postgresMigration, expr, got, wantExpr, want)

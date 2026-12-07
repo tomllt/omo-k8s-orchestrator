@@ -1,0 +1,36 @@
+== BEFORE: omo_gate is an empty database
+public tables: 0
+tables:         0
+
+== controld starts with AUTO_MIGRATE=1 against that empty database
+readyz=200
+
+== AFTER: the signed Postgres DDL is present
+public tables: 15
+artifacts attempts audit_log commands project_credentials project_members project_repos project_template_map projects repo_locks task_events task_reviews tasks templates users 
+== migration log
+2026/12/07 17:59:14 INFO auto-migration applied file=db/migrations/0001_init.sql
+{"time":"2026-12-07T17:59:14.3179122+08:00","level":"INFO","msg":"control plane listening","addr":":18099"}
+
+== seed a user, a project and its membership through the real authz hash
+seeded usr_gate / prj_gate / gate repo
+
+== controld restarts (AUTO_MIGRATE skipped) and serves the product API
+readyz=200
+2026/12/07 17:59:16 INFO auto-migration skipped: schema already present file=db/migrations/0001_init.sql
+
+login token length: 385
+
+== POST /api/v1/projects/prj_gate/tasks
+{"id":"tsk_1796637557027351700_021c9fe5","status":"needs_classification","queuedDeadline":null}
+
+status=202
+
+== rows written by that request, read back through psql
+tasks=1
+tsk_1796637557027351700_021c9fe5|prj_gate|needs_classification
+task_events=1
+task_classification_required
+audit_log=1
+
+== DONE

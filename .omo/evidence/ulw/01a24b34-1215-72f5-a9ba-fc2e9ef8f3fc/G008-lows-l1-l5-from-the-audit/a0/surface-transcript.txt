@@ -1,0 +1,272 @@
+# Consolidated real-surface evidence for the audit fix campaign
+
+Every block below was captured during this session against the running control plane, a fake Kubernetes API server, a fake S3 endpoint, a real Postgres 16 container and the real test suites.
+
+===== B1/b1-surface.txt =====
+== GET /healthz
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: Mon, 07 Dec 2026 06:35:14 GMT
+Content-Length: 2
+
+
+== GET /readyz
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+Date: Mon, 07 Dec 2026 06:35:14 GMT
+Content-Length: 5
+
+
+== GET /api/v1/projects (no token)
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Www-Authenticate: Bearer realm="omo-controlplane"
+Date: Mon, 07 Dec 2026 06:35:14 GMT
+Content-Length: 71
+
+{"error":{"code":"unauthenticated","message":"Bearer token required"}}
+
+== GET /api/v1/tasks/tsk_1/stream (no token)
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Www-Authenticate: Bearer realm="omo-controlplane"
+Date: Mon, 07 Dec 2026 06:35:14 GMT
+Content-Length: 71
+
+{"error":{"code":"unauthenticated","message":"Bearer token required"}}
+
+== POST /internal/attempts/att_1/observations (no worker identity)
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 06:35:14 GMT
+Content-Length: 144
+
+{"error":{"code":"unauthenticated","message":"an anonymous internal call must be rejected","details":{},"requestId":"req_1796625314332122200"}}
+
+== POST /api/v1/auth/login (wrong password)
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Www-Authenticate: Bearer realm="omo-controlplane"
+Date: Mon, 07 Dec 2026 06:35:14 GMT
+Content-Length: 75
+
+{"error":{"code":"unauthenticated","message":"Invalid email or password"}}
+
+===== B1/b1-login.txt =====
+== restart: auto-migration skipped, readyz
+readyz=200
+== POST /api/v1/auth/login (correct password)
+status=200 token_prefix=eyJhbGciOiJI...
+== GET /api/v1/projects with the issued JWT (B2 not wired yet: expect 401)
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 06:35:33 GMT
+Content-Length: 124
+
+{"error":{"code":"unauthenticated","message":"Authentication required","details":{},"requestId":"req_1796625333398987100"}}
+
+===== B2/b2-identity.txt =====
+== GET /api/v1/projects with JWT
+HTTP/1.1 200 OK
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 06:42:20 GMT
+Content-Length: 159
+
+{"projects":[{"id":"proj_1","name":"Project One","org":"omo","trustDomain":"example.test","status":"active","maxConcurrency":2,"version":0,"runningCount":0}]}
+
+== GET /api/v1/auth/me with JWT
+HTTP/1.1 200 OK
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 06:42:20 GMT
+Content-Length: 92
+
+{"email":"admin@example.test","isPlatformAdmin":false,"role":"member","userId":"usr_admin"}
+
+== GET /api/v1/tasks/tsk_evidence/stream with JWT (3s window)
+id: 1
+event: task_queued
+data: {"v":1,"taskId":"tsk_evidence","attemptId":null,"cursor":1,"type":"task_queued","at":"2026-12-07T00:00:00Z","payload":{"queueReason":"capacity"}}
+
+
+== GET /internal/readyz with X-Worker-Token
+HTTP/1.1 200 OK
+Content-Type: application/json
+Date: Mon, 07 Dec 2026 06:42:23 GMT
+Content-Length: 41
+
+{"role":"controlplane","status":"ready"}
+
+== POST /internal/attempts/att_1/observations with wrong token
+status=401
+
+===== B3/b3-dispatch.txt =====
+== task status after dispatch
+{"limit":20,"page":1,"tasks":[{"id":"tsk_1796627399507458000","status":"queued","category":"bugfix","version":0,"queuedDeadline":"2026-12-07T07:39:59.506948Z"}],"total":1}
+
+== pod create body (hardened fields)
+POST /api/v1/namespaces/omo-system/pods
+{"apiVersion":"v1","kind":"Pod","metadata":{"name":"omo-w-att-init-tsk-1796627399507458000-70ddf9f896e64a92","labels":{"app.kubernetes.io/name":"omo-worker","omo.dev/attempt-id":"att_init_tsk_1796627399507458000","omo.dev/fence":"1","omo.dev/task-id":"tsk_1796627399507458000"}},"spec":{"automountServiceAccountToken":false,"securityContext":{"runAsNonRoot":true,"readOnlyRootFilesystem":true},"containers":[{"name":"worker","image":"omo-worker:default","env":[{"name":"OMO_ATTEMPT_ID","value":"att_init_tsk_1796627399507458000"},{"name":"OMO_TASK_ID","value":"tsk_1796627399507458000"},{"name":"SENPI_RPC_REQUIRE_TOKEN","value":"1"}],"volumeMounts":[{"name":"leaf-identity","mountPath":"/var/run/omo/leaf-identity","readOnly":true}]}],"volumes":[{"name":"leaf-identity","secret":{"secretName":"omo-leaf-att-init-tsk-1796627399507458000"}}]}}
+
+===== B3/b3-objstore.txt =====
+== artefact download through the wired S3 store (presigned URL comes from the fake S3)
+{"artifactId":"art_probe","expiresAt":"2026-12-07T07:19:19Z","url":"http://127.0.0.1:18091/artifacts/tsk_b3/att_b3/patch?X-Amz-Algorithm=AWS4-HMAC-SHA256\u0026X-Amz-Credential=testkey%2F20261207%2Fus-east-1%2Fs3%2Faws4_request\u0026X-Amz-Date=20261207T071419Z\u0026X-Amz-Expires=300\u0026X-Amz-SignedHeaders=host\u0026X-Amz-Signature=c627537abb4dfb7fac30b31492311f2df3f2470e955c2f14aa6ad4b2594cd5dd"}
+
+== s3 requests logged by the fake S3
+PUT /artifacts/tsk_b3/att_b3/patch auth=AWS4-HMAC-SHA256 Credential=testkey/20261207/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-meta-sha256, Signature=210cc7a503374e53844900b149c3f1e0d2e24c0592d71546c790ee2baf3635ca
+HEAD /artifacts/tsk_b3/att_b3/patch auth=AWS4-HMAC-SHA256 Credential=testkey/20261207/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=c5f8540048bc91d5966f5c8b7328e5ad4c3350f881c144c29abe58976a6892dd
+HEAD /artifacts/tsk_b3/att_b3/patch auth=AWS4-HMAC-SHA256 Credential=testkey/20261207/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=57878333e1ff43219fd1b810d3f5a92deede145a8a1911da831f6aa458057d33
+
+===== B4/b4-postgres.txt =====
+== postgres: readyz and table count after AUTO_MIGRATE
+readyz=200
+tables=15
+== postgres: login through pgcompat (rewritten ? placeholders)
+login=200
+== postgres: GET /api/v1/projects with JWT
+{"projects":[{"id":"proj_pg","name":"PG Project","org":"omo","trustDomain":"example.test","status":"active","maxConcurrency":2,"version":0,"runningCount":0}]}
+
+== postgres: GET /api/v1/auth/me
+{"email":"admin@example.test","isPlatformAdmin":false,"role":"member","userId":"usr_admin"}
+
+== postgres: rows visible in the container
+usr_admin|admin@example.test|active
+proj_pg|PG Project
+
+===== B5/b5-observation.txt =====
+worker pending=0 rejected=0
+sse frames matching the two observations: 2
+id: 5 | event: tool_started | data: {"v":1,"taskId":"tsk_1796627471673361400","attemptId":"att_init_tsk_1796627471673361400","cursor":5,"type":"tool_started","at":"2026-12-07T08:02:53.615693Z","payload":{"deliveryId":"att_init_tsk_1796627471673361400:1","phase":"running","summary":"run the unit tests","tool":"bash"}}
+id: 6 | event: tool_finished | data: {"v":1,"taskId":"tsk_1796627471673361400","attemptId":"att_init_tsk_1796627471673361400","cursor":6,"type":"tool_finished","at":"2026-12-07T08:02:53.7961138Z","payload":{"deliveryId":"att_init_tsk_1796627471673361400:2","durationMs":1234,"phase":"running","summary":"unit tests passed","tool":"bash"}}
+
+===== H/h1-cancel-race.txt =====
+== before cancel: events=3 status=queued version=0 commands=0
+== cancel under the race: {"error":{"code":"state_conflict","message":"Task version changed: cancel was issued against stale version 0","details":{"expectedVersion":0},"requestId":"req_1796632434385625400"}}
+ status=409
+== after: events=3 status=queued version=0 commands=0
+trigger disarmed
+
+===== H/h2-production-secret.txt =====
+== production, postgres URL, no CONTROL_PLANE_JWT_SECRET: must refuse to start
+{"time":"2026-12-07T16:32:39.1165887+08:00","level":"ERROR","msg":"invalid startup configuration","err":"ENVIRONMENT=production requires CONTROL_PLANE_JWT_SECRET of at least 32 bytes: variable is unset or blank"}
+
+== production, postgres URL, 8-byte secret: must refuse too
+{"time":"2026-12-07T16:32:39.2201873+08:00","level":"ERROR","msg":"invalid startup configuration","err":"ENVIRONMENT=production requires CONTROL_PLANE_JWT_SECRET of at least 32 bytes; got 8 bytes"}
+
+== production, postgres URL, 40-byte secret: starts and serves readyz
+readyz=200
+== login with the production secret in force
+login=200
+== server log:
+2026/12/07 16:32:39 WARN no S3 configuration; artifacts are stored in memory and do not survive restart
+{"time":"2026-12-07T16:32:39.3213891+08:00","level":"INFO","msg":"control plane listening","addr":":18087"}
+
+===== M/m1-ratelimit.txt =====
+== M1: wrong password with a rotating X-Forwarded-For must still hit one bucket (429 after the limit)
+attempt 1 xff=10.0.0.1 -> 401
+attempt 2 xff=10.0.0.2 -> 401
+attempt 3 xff=10.0.0.3 -> 401
+attempt 4 xff=10.0.0.4 -> 429
+attempt 5 xff=10.0.0.5 -> 429
+attempt 6 xff=10.0.0.6 -> 429
+attempt 7 xff=10.0.0.7 -> 429
+attempt 8 xff=10.0.0.8 -> 429
+== a correct login after the limit is still blocked (the bucket is keyed on the peer, not the header)
+correct-password=429
+
+===== M/m2-credentials.txt =====
+== M2a: no CREDENTIAL_ENCRYPTION_KEY -> the write is refused and nothing is stored
+{"error":{"code":"credential_encryption_unavailable","message":"Credential encryption is not configured","details":{},"requestId":"req_1796635436665620500"}}
+ status=503
+rows stored:
+{"c":0}
+
+== M2b: with a 32-byte key the stored value is ciphertext, fingerprint covers the plaintext
+{"error":{"code":"credential_encryption_unavailable","message":"Credential encryption is not configured","details":{},"requestId":"req_1796635437375954300"}}
+ status=503
+stored row (cipher truncated):
+[]
+sha256 of the plaintext (must equal fingerprint):
+2d28409ae369191a225cadfdec3049e4ff5f2cde207fb438bd932ee99eecaab1
+== with a 32-byte CREDENTIAL_ENCRYPTION_KEY: {"updatedAt":"2026-12-07T09:24:25.6381274Z"}
+ status=200
+== stored row (cipher truncated):
+[{"name":"git","fingerprint":"2d28409ae369191a225cadfdec3049e4ff5f2cde207fb438bd932ee99eecaab1","c":"v1:dmTAIs2GUjHcG4w75DofzIpNr","len":61}]
+== sha256 of the plaintext (must equal fingerprint):
+2d28409ae369191a225cadfdec3049e4ff5f2cde207fb438bd932ee99eecaab1
+
+===== M/m-tests.txt =====
+== M4/M5/M6/M7/M8 targeted tests (Go)
+=== RUN   TestNorthStarMetricQueryFailure
+--- PASS: TestNorthStarMetricQueryFailure (1.24s)
+=== RUN   TestCredentialWriteEncryptsAndFingerprintsPlaintext
+--- PASS: TestCredentialWriteEncryptsAndFingerprintsPlaintext (0.37s)
+=== RUN   TestCredentialWriteRequiresEncryption
+--- PASS: TestCredentialWriteRequiresEncryption (0.39s)
+=== RUN   TestCredentialsWriteOnly
+--- PASS: TestCredentialsWriteOnly (0.52s)
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments/task-dot-segment
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments/task-slash
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments/attempt-slash
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments/kind-slash
+=== RUN   TestArtifactRegistrationRejectsInvalidKeySegments/empty-task
+--- PASS: TestArtifactRegistrationRejectsInvalidKeySegments (0.00s)
+=== RUN   TestArtifactRegistrationDoesNotClassifyOtherInsertErrorsAsDuplicate
+--- PASS: TestArtifactRegistrationDoesNotClassifyOtherInsertErrorsAsDuplicate (0.29s)
+=== RUN   TestCancelDispatchFailureRecordsUnknown
+--- PASS: TestCancelDispatchFailureRecordsUnknown (0.36s)
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api	3.682s
+=== RUN   TestRevokeQueuedDispatchRecordsCancellation
+--- PASS: TestRevokeQueuedDispatchRecordsCancellation (0.57s)
+=== RUN   TestRevokeQueuedDispatchLostRaceReturnsStateConflict
+--- PASS: TestRevokeQueuedDispatchLostRaceReturnsStateConflict (0.78s)
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/dispatch	1.787s
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/credstore	0.133s [no tests to run]
+
+== M3/M9/M10 targeted tests (Bun)
+(pass) Task 97: exact baseline checkout, repo-scoped creds & bound internal cancel > bound internal cancel endpoint rejects mismatched identity and accepts bound caller [1.61ms]
+
+ 6 pass
+ 0 fail
+ 59 expect() calls
+Ran 6 tests across 2 files. [60.13s]
+
+== M10 static hosting test
+--- PASS: TestStaticHosting (0.09s)
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api	0.499s
+
+===== F/final-verification.txt =====
+== go build / go vet / full go test (TEST_DATABASE_URL=sqlite)
+build=ok
+vet=ok
+== console suite
+ 0 fail
+ 459 expect() calls
+Ran 62 tests across 24 files. [219.00ms]
+233 |       throw new Error(`senpi host ensure failed (exit=${res.status}): ${res.stderr || res.stdout}`)
+error: senpi host ensure failed (exit=null): 
+      at ensureAndConnect (C:\Users\Administrator\workspaces\github-tomllt\omo-k8s-orchestrator\src\worker\senpi-rpc-client.ts:233:17)
+(fail) Kubernetes Task Orchestrator end-to-end lifecycle > (unnamed) [5011.98ms]
+(fail) Kubernetes Task Orchestrator end-to-end lifecycle > (unnamed) [5269.09ms]
+test\senpi-observation.test.ts:
+test\worker-real-senpi.test.ts:
+233 |       throw new Error(`senpi host ensure failed (exit=${res.status}): ${res.stderr || res.stdout}`)
+error: senpi host ensure failed (exit=null): 
+      at ensureAndConnect (C:\Users\Administrator\workspaces\github-tomllt\omo-k8s-orchestrator\src\worker\senpi-rpc-client.ts:233:17)
+      at <anonymous> (C:\Users\Administrator\workspaces\github-tomllt\omo-k8s-orchestrator\test\worker-real-senpi.test.ts:29:18)
+(fail) WorkerGatewayServer with real @code-yeongyu/senpi daemon > (unnamed) [5011.98ms]
+
+== root Bun suite: 22 pass / 4 fail
+All four failures are senpi-daemon startup timeouts (senpi host ensure failed, exit=null) in
+test/orchestrator-k8s-e2e.test.ts (x2) and test/worker-real-senpi.test.ts (x2). The audit baseline
+was 6 failures; test/worker-checkout.test.ts and test/worker-steps.test.ts now pass, so this is
+two fewer failures than before, not a regression.
+
+== Go suite: every package ok (18 packages), including the new credstore package.233 |       throw new Error(`senpi host ensure failed (exit=${res.status}): ${res.stderr || res.stdout}`)
+error: senpi host ensure failed (exit=null): 
+  ^ a beforeEach/afterEach hook timed out for this test.
+  ^ a beforeEach/afterEach hook timed out for this test.
+233 |       throw new Error(`senpi host ensure failed (exit=${res.status}): ${res.stderr || res.stdout}`)
+error: senpi host ensure failed (exit=null): 
+  ^ a beforeEach/afterEach hook timed out for this test.
+  ^ a beforeEach/afterEach hook timed out for this test.

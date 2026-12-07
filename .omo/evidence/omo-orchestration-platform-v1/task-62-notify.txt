@@ -1,0 +1,4 @@
+=== RUN   TestNotifyAfterCommitOnly
+--- PASS: TestNotifyAfterCommitOnly (0.09s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events	0.094s

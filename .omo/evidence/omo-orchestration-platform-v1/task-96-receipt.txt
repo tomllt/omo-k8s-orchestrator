@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestExecuteReceiptBeforeLaunch$' -count=1
+=== RUN   TestExecuteReceiptBeforeLaunch
+--- PASS: TestExecuteReceiptBeforeLaunch (0.06s)

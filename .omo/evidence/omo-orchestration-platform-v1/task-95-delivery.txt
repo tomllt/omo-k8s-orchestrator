@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/store -run '^TestDeliveryRequiresUnchangedRefs$' -count=1
+=== RUN   TestDeliveryRequiresUnchangedRefs
+--- PASS: TestDeliveryRequiresUnchangedRefs (0.11s)

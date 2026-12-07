@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCallbackPayloadFromCommittedState$' -count=1
+=== RUN   TestCallbackPayloadFromCommittedState
+--- PASS: TestCallbackPayloadFromCommittedState (0.05s)

@@ -1,0 +1,3 @@
+# Command: go test -v ./cmd/controld -run '^TestShutdownDrains$' -count=1
+=== RUN   TestShutdownDrains
+--- PASS: TestShutdownDrains (0.00s)

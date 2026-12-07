@@ -1,0 +1,4 @@
+=== RUN   TestPasswordHashedArgon2id
+--- PASS: TestPasswordHashedArgon2id (0.13s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/authz	0.131s

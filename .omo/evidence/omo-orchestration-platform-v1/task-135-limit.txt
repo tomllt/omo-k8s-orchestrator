@@ -1,0 +1,4 @@
+=== RUN   TestLoginRateLimit
+--- PASS: TestLoginRateLimit (0.13s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/authz	0.132s

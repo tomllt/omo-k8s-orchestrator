@@ -1,0 +1,4 @@
+=== RUN   TestCursorConcurrentTwoWriters
+--- PASS: TestCursorConcurrentTwoWriters (0.06s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events	0.060s

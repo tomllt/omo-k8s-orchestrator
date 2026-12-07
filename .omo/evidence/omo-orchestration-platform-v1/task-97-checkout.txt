@@ -1,0 +1,11 @@
+# Command: bun test test/worker-checkout.test.ts
+bun test v1.4.5 (a7733435c)
+
+test/worker-checkout.test.ts:
+(pass) Task 97: exact baseline checkout, repo-scoped creds & bound internal cancel > fails when baseCommit is missing without falling back to default branch, and succeeds on exact SHA [38.36ms]
+(pass) Task 97: exact baseline checkout, repo-scoped creds & bound internal cancel > bound internal cancel endpoint rejects mismatched identity and accepts bound caller [2.79ms]
+
+ 2 pass
+ 0 fail
+ 9 expect() calls
+Ran 2 tests across 1 file. [50.00ms]

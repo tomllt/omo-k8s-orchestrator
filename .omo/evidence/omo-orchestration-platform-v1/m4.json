@@ -1,0 +1,44 @@
+{
+  "artifactDownload": {
+    "artifactId": "art_m4_1",
+    "response": {
+      "artifactId": "art_m4_1",
+      "expiresAt": "2026-12-07T04:25:46Z",
+      "url": "https://storage.private.local/s3://m4/patch-1.diff?X-Amz-Expires=300\u0026sig=signed"
+    },
+    "sha256": "1120b79397f508cf49fd8745bb25771d9b3b52ac16138e4ff3a37b61eb2deec2",
+    "verified": true
+  },
+  "controlplaneDigest": "sha256:9fb900ab97fabd4a73c88404abbd02a8f7bf3aa67a649d9a7daefc4e9aa9da68",
+  "drill20": "drill-20.json",
+  "drillCapacity": "drill-capacity.json",
+  "drillEviction": "drill-eviction.json",
+  "metricsResponse": {
+    "deferredGuardrails": [
+      "guardrail_8"
+    ],
+    "guardrails": {
+      "crossProjectDenialRate": 1,
+      "falseCompletionRate": 0,
+      "firstUsableP95Ms": 0,
+      "humanInterventionRate": 0,
+      "queueP95Ms": 2000,
+      "recoveryDrillPassRate": 1,
+      "successRate": 0.95
+    },
+    "metric": "weekly_accepted_tasks",
+    "sampleCount": 20,
+    "weeklyAcceptedTasks": 1,
+    "window": {
+      "end": "2026-12-07T04:20:46.645746312Z",
+      "start": "2026-11-30T04:20:46.645746312Z"
+    }
+  },
+  "ok": true,
+  "priorGates": {
+    "m1": "gates-m1.json",
+    "m2": "m2.json"
+  },
+  "verdict": "PASS",
+  "workerDigest": "sha256:83425a65b2ab07faf22ae0a33f697468ee76943c89c3a9ab0cd925fae83318d8"
+}

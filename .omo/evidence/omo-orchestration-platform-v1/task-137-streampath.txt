@@ -1,0 +1,10 @@
+bun test v1.4.5 (a7733435c)
+
+src/lib/stream-auth.test.ts:
+(pass) SSE stream auth path (Task 137) > never places tokens in URL query string and refreshes on 401 [1.07ms]
+(pass) SSE stream auth path (Task 137) > clears session when 401 cannot be refreshed [0.24ms]
+
+ 2 pass
+ 0 fail
+ 9 expect() calls
+Ran 2 tests across 1 file. [5.00ms]

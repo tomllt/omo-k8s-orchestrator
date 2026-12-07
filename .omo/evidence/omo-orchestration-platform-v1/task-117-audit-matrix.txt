@@ -1,0 +1,4 @@
+=== RUN   TestAuditCoverageMatrix
+--- PASS: TestAuditCoverageMatrix (0.13s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api	0.133s

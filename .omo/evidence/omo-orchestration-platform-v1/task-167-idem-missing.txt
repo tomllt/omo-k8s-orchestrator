@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestMissingIdempotencyKey$' -count=1
+=== RUN   TestMissingIdempotencyKey
+--- PASS: TestMissingIdempotencyKey (0.04s)

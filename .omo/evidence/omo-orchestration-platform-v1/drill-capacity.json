@@ -1,0 +1,8 @@
+{
+  "drainedInOrder": true,
+  "failedCount": 0,
+  "observedQueueReason": "cluster_capacity",
+  "ok": true,
+  "taskId": "tsk_1796617246556457376",
+  "verdict": "PASS"
+}

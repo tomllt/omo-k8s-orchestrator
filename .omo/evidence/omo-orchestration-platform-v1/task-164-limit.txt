@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestProjectLimit$' -count=1
+=== RUN   TestProjectLimit
+--- PASS: TestProjectLimit (0.05s)

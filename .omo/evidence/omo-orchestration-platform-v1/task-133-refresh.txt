@@ -1,0 +1,4 @@
+=== RUN   TestRefreshRotation
+--- PASS: TestRefreshRotation (0.11s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/authz	0.112s

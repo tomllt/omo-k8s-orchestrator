@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestArtifactDownloadRefusesMismatchedObject$' -count=1
+=== RUN   TestArtifactDownloadRefusesMismatchedObject
+--- PASS: TestArtifactDownloadRefusesMismatchedObject (0.07s)

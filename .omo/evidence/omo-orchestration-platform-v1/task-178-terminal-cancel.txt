@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCancelTerminalReturnsOriginalState$' -count=1
+=== RUN   TestCancelTerminalReturnsOriginalState
+--- PASS: TestCancelTerminalReturnsOriginalState (0.06s)

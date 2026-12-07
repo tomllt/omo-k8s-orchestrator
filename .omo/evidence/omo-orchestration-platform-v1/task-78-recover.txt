@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/dispatch -run '^TestSameNameRecovery$' -count=1
+=== RUN   TestSameNameRecovery
+--- PASS: TestSameNameRecovery (0.05s)

@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/dispatch -run '^TestPodSpecHardened$' -count=1
+=== RUN   TestPodSpecHardened
+--- PASS: TestPodSpecHardened (0.00s)

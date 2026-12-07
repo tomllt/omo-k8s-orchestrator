@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestSourceGapBounds$' -count=1
+=== RUN   TestSourceGapBounds
+--- PASS: TestSourceGapBounds (0.07s)

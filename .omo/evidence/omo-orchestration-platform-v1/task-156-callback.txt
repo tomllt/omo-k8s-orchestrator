@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCallbackAllowlist$' -count=1
+=== RUN   TestCallbackAllowlist
+--- PASS: TestCallbackAllowlist (0.05s)

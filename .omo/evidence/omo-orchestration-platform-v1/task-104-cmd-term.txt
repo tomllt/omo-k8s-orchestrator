@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCommandUnconfirmedBecomesUnknown$' -count=1
+=== RUN   TestCommandUnconfirmedBecomesUnknown
+--- PASS: TestCommandUnconfirmedBecomesUnknown (0.06s)

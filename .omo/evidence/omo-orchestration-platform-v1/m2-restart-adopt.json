@@ -1,0 +1,6 @@
+{
+  "name": "m2-restart-adopt-live-worker",
+  "ok": true,
+  "evidence": "attempts=1 fence=1 uid=uid-111 create_calls=0 replayed=2",
+  "taskId": 111
+}

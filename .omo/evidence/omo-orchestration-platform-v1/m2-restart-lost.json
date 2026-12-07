@@ -1,0 +1,6 @@
+{
+  "name": "m2-restart-lost-worker-fails",
+  "ok": true,
+  "evidence": "status=failed reason=worker_unconfirmable_after_restart attempts=1 second_exec=0",
+  "taskId": 149
+}

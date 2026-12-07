@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestProjectNotAllowed403$' -count=1
+=== RUN   TestProjectNotAllowed403
+--- PASS: TestProjectNotAllowed403 (0.04s)

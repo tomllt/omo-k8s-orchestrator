@@ -1,0 +1,4 @@
+=== RUN   TestTerminalImmutableLateRefsAuditOnly
+--- PASS: TestTerminalImmutableLateRefsAuditOnly (0.06s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/store	0.063s

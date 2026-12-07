@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCancelRequestedBlocksDelivery$' -count=1
+=== RUN   TestCancelRequestedBlocksDelivery
+--- PASS: TestCancelRequestedBlocksDelivery (0.05s)

@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/store -run '^TestAbortedNotSuccess$' -count=1
+=== RUN   TestAbortedNotSuccess
+--- PASS: TestAbortedNotSuccess (0.11s)

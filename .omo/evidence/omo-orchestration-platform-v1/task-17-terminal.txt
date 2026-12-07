@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/store -run '^TestTerminalRequiresEvidence$' -count=1
+=== RUN   TestTerminalRequiresEvidence
+--- PASS: TestTerminalRequiresEvidence (0.06s)

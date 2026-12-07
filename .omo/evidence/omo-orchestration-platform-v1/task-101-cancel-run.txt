@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCancelRunningRequestsThenWaits$' -count=1
+=== RUN   TestCancelRunningRequestsThenWaits
+--- PASS: TestCancelRunningRequestsThenWaits (0.06s)

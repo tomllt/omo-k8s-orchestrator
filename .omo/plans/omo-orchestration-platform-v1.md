@@ -212,7 +212,7 @@
   Commit: Y | `feat(controlplane): scaffold Go service with health and graceful shutdown`
   Recommended task executor category: unspecified-low — 标准服务骨架。
 
-- [ ] 3. `db/migrations/0001_init.sql`：`tasks` 补齐 6 个已签收字段
+- [x] 3. `db/migrations/0001_init.sql`：`tasks` 补齐 6 个已签收字段
   Do: 在已落地的 `tasks` 表上补 `terminal_reason`、`queued_deadline`、`execution_input`（jsonb）、`submission_fingerprint`、`submitted_by`（REFERENCES users）、`retries_review_id`（REFERENCES task_reviews），两份方言 DDL 同步。先通过 Verification strategy 的「实现基线」预检；不要把仅含旧代码的 `1f744b0` 当成已含迁移的提交。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/testdb -run '^TestTasksCarrySignedSubmissionColumns$' -count=1` → `tasks.submission_fingerprint missing in postgres DDL`
   Min: 改工作树 `omo-k8s-orchestrator-wt/platform-v1-wave1` 的 `db/migrations/0001_init.sql` 与 `db/migrations/sqlite/0001_init.sql`；`internal/testdb/columns_test.go` 的期望列集加入这 6 列（现期望集缺它们，所以旧测试会绿）。
@@ -232,7 +232,7 @@
   Commit: Y | `test(db): add local SQLite test database and per-test fixtures`
   Recommended task executor category: quick — 脚本与夹具。
 
-- [ ] 5. 调用方事务内 `Append` 与游标分配
+- [x] 5. 调用方事务内 `Append` 与游标分配
   Do: `internal/events.Append(tx, ev)` 在调用方事务内 `UPDATE tasks SET last_event_cursor = last_event_cursor + 1 RETURNING last_event_cursor` 取游标并插入事件；不提交、不通知。信封必含 `v/type/taskId/attemptId(可空)/cursor/at/payload`。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/events -run '^TestAppendUsesTaskCounter$' -count=1` → `Append must allocate from tasks.last_event_cursor`
   Min: `internal/events/append.go`，`task_events` 主键 `(task_id, cursor)` 已存在。
@@ -242,7 +242,7 @@
   Commit: `feat(events): caller-owned append with task-row cursor`
   Recommended task executor category: deep-low — 一个函数加一张事务测试。
 
-- [ ] 6. 并发游标连续
+- [x] 6. 并发游标连续
   Do: 两个独立连接并发追加同一任务事件，提交游标为 1..2 无空洞；夹具必须用独立连接，`testdb` 的 `SetMaxOpenConns(1)` 会让竞争退化为串行。50 写者版本由 151 承接。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/events -run '^TestCursorConcurrentTwoWriters$' -count=1` → `two appends must commit cursors [1 2] and leave the gap list empty`
   Min: 复用 5 的 Append，不动实现。
@@ -252,7 +252,7 @@
   Commit: `test(events): contiguous cursors under real contention`
   Recommended task executor category: deep-low。
 
-- [ ] 7. 真实 SSE 响应 + 先订阅后快照
+- [x] 7. 真实 SSE 响应 + 先订阅后快照
   Do: `GET /api/v1/tasks/{id}/stream`：先建立订阅、再读水位与保留行、单发送循环按库序发送；`Last-Event-ID` 排他续传；响应无 `Connection` 头且 `no-cache`。
   Red: `go test ./internal/sse -run '^TestHandoffRaceReconnectUsesLastDeliveredCursor$' -count=1` → `handoff and reconnect must deliver client cursors [5 6] exactly once`
   Min: `internal/sse` 单发送循环 + 真实 `httptest` 流；不得用通知携带事件。
@@ -262,7 +262,7 @@
   Commit: `feat(sse): subscribe-before-replay with single sender`
   Recommended task executor category: deep-low。
 
-- [ ] 8. 项目读取面：列表与详情
+- [x] 8. 项目读取面：列表与详情
   Do: `GET /api/v1/projects` 返回调用者可见项目、各自运行中任务数与配额；不可见项目不出现。项目详情由 152。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/api -run '^TestProjectList$' -count=1` → `the project list must only contain projects the caller can see`
   Min: `internal/api/projects.go` 两条只读路由 + 授权调用（任务 28 的授权层由夹具注入）。
@@ -272,7 +272,7 @@
   Commit: `feat(api): project list and member-only detail`
   Recommended task executor category: deep-low — 两条只读路由加一张表测试。
 
-- [ ] 9. 提交事务：指纹 + 快照 + 首次事件 + 202
+- [x] 9. 提交事务：指纹 + 快照 + 首次事件 + 202
   Do: `POST /api/v1/projects/{projectId}/tasks` 在一个事务内写任务（`execution_input`、`submission_fingerprint`、`submitted_by` 来自已认证调用者）、首个事件、`queued_deadline`（首次入列）、`category` 为空时置 `needs_classification`；返回 202。**不创建 attempt**（FR-18 双事务覆盖）。
   Red: `go test ./internal/api -run '^TestSubmitCreatesDurableSnapshot$' -count=1` → `accepted submission must persist execution_input and fingerprint`
   Min: 提交事务复用 5 的 Append；配额/锁判定留给准入事务（10/12）。
@@ -282,7 +282,7 @@
   Commit: `feat(api): atomic task submission with durable snapshot`
   Recommended task executor category: deep-low。
 
-- [ ] 10. 准入决策与可解释排队
+- [x] 10. 准入决策与可解释排队
   Do: 准入事务内按项目并发配额决定排队原因 `project_concurrency`；配额未满不排队。仓库写锁原因由 153，容量原因由 90、175。
   Red: `go test ./internal/admission -run '^TestQueueReasonByQuota$' -count=1` → `a busy project must queue with project_concurrency`
   Min: 判定函数 + `admission` 包；原因与位置读接口复用 71。
@@ -292,7 +292,7 @@
   Commit: `feat(admission): explainable queue decisions`
   Recommended task executor category: deep-low。
 
-- [ ] 11. 分类 TTL
+- [x] 11. 分类 TTL
   Do: `needs_classification` 超过模板分类截止时间后原子转 `rejected`（reason `classification_timeout`）并发 `task_rejected`。与并发补分类的竞争由 187 断言。
   Red: `go test ./internal/admission -run '^TestClassificationTTL$' -count=1` → `classification timeout must reject the task and emit task_rejected`
   Min: 扫描器 + 任务行锁；复用 72 的事务。
@@ -302,7 +302,7 @@
   Commit: `feat(admission): classification TTL`
   Recommended task executor category: deep-low。
 
-- [ ] 12. 准入事务：配额 + attempt + fence + 意图 + 事件
+- [x] 12. 准入事务：配额 + attempt + fence + 意图 + 事件
   Do: 准入事务内预留配额/写锁、插入 attempt、分配递增 fence、写 `launch_intent`（含 `createSentAt` 语义位）并发 `attempt_launching`；同一事务提交后才允许创建 Pod。
   Red: `go test ./internal/dispatch -run '^TestAdmissionCommitsIntentBeforeCreate$' -count=1` → `an attempt must be committed before any create request`
   Min: 单事务；`UNIQUE(task_id, fence)` 已存在。
@@ -312,7 +312,7 @@
   Commit: `feat(dispatch): commit intent before creating the pod`
   Recommended task executor category: deep-low。
 
-- [ ] 13. Pod 规格：attempt 派生名与硬化
+- [x] 13. Pod 规格：attempt 派生名与硬化
   Do: Pod 名由完整 attempt 身份派生（确定性、≤63 字符）；无服务账号令牌、非 root、只读根文件系统、挂载本 attempt 叶身份；`SENPI_RPC_REQUIRE_TOKEN=1`。
   Red: `go test ./internal/dispatch -run '^TestPodSpecHardened$' -count=1` → `automountServiceAccountToken must be false`
   Min: `pod-spec` 生成器 + golden YAML。
@@ -322,7 +322,7 @@
   Commit: `feat(dispatch): attempt-derived hardened pod spec`
   Recommended task executor category: deep-low。
 
-- [ ] 14. 启动接管与孤儿清理
+- [x] 14. 启动接管与孤儿清理
   Do: 启动时接管仍归本实例的 running attempt，不重复启动、不重写已提交终态。孤儿清理由 154。
   Red: `go test ./internal/reconcile -run '^TestStartupAdoptsRunning$' -count=1` → `startup must adopt a running attempt without starting it twice`
   Min: 启动扫描 + UID 前置删除。
@@ -332,7 +332,7 @@
   Commit: `feat(reconcile): startup adoption and orphan cleanup`
   Recommended task executor category: deep-low。
 
-- [ ] 15. 钉住变更前 Worker 镜像并迁移旧回归
+- [x] 15. 钉住变更前 Worker 镜像并迁移旧回归
   Do: 记录变更前 Worker 镜像摘要，把现有 `test/orchestrator-k8s-e2e.test.ts` 改为对钉住镜像运行并通过；该镜像与摘要供任务 44 的回滚对使用。
   Red: `bun test test/legacy-image-pin.test.ts` → `legacy image pin missing`
   Min: 新增只含一条断言的钉住测试 `test/legacy-image-pin.test.ts`（断言钉住的镜像摘要存在且 `orchestrator-k8s-e2e.test.ts` 的镜像来源指向它），再把 e2e 的镜像来源改为该钉住值；不改产品代码。
@@ -342,7 +342,7 @@
   Commit: `test(worker): pin pre-change image for legacy regression`
   Recommended task executor category: unspecified-low。
 
-- [ ] 16. 只采信当前 Pod 的调度、镜像与就绪证据
+- [x] 16. 只采信当前 Pod 的调度、镜像与就绪证据
   Do: 对账读取已绑定 UID 对应的调度、镜像和容器就绪事实；只绑定、只调度都不能进入 `starting`。镜像可用或容器就绪可触发 `queued→starting`，不能证明 Worker 已接单，也不能启动运行时钟。
   Red: `go test ./internal/reconcile -run '^TestReadyPodIsNotExecutionReceipt$' -count=1` → `ready pod without an execution receipt must stay starting with no run deadline`
   Min: 对当前绑定核对 UID；就绪分支只提交启动迁移与启动截止时间。接单回执由 92 处理。
@@ -352,7 +352,7 @@
   Commit: `feat(reconcile): scope pod evidence to scheduling and readiness`
   Recommended task executor category: deep-low。
 
-- [ ] 17. 终态证据：期望输入 + 新静默 + 产物校验
+- [x] 17. 终态证据：期望输入 + 新静默 + 产物校验
   Do: 成功需三项同时成立：期望输入的成功结果、新的静默证据、产物校验通过；`agent_end` 单事件不足以判成功。
   Red: `go test ./internal/store -run '^TestTerminalRequiresEvidence$' -count=1` → `agent_end alone must not decide success`
   Min: 在 60 的仲裁之上加证据聚合。
@@ -362,7 +362,7 @@
   Commit: `feat(store): terminal decision from evidence, not stream end`
   Recommended task executor category: ultrabrain。
 
-- [ ] 18. SSE 心跳（无游标）
+- [x] 18. SSE 心跳（无游标）
   Do: 空闲 15s 发 `: heartbeat` 注释行，不分配游标、不落库；真实流上保持 10 分钟无业务事件且连接不断。
   Red: `go test ./internal/sse -run '^TestHeartbeatNoCursor$' -count=1` → `a heartbeat must not allocate a cursor`
   Min: 发送循环定时写注释行。
@@ -372,7 +372,7 @@
   Commit: `feat(sse): cursorless heartbeats`
   Recommended task executor category: quick。
 
-- [ ] 19. 脱敏规则与数据库哨兵
+- [x] 19. 脱敏规则与数据库哨兵
   Do: 归一化管线只保留阶段、工具名、耗时、脱敏摘要与用户可见摘要；查询真实数据库证明既有正向事件、又无哨兵与模拟密钥、无原始推理/完整工具参数。
   Red: `go test ./internal/events -run '^TestSentinelAbsent$' -count=1` → `the observation must be persisted before the sentinel check`
   Min: 复用 83 的落库入口，补规则与哨兵用例。
@@ -382,7 +382,7 @@
   Commit: `feat(events): sanitize before persist with sentinel proof`
   Recommended task executor category: unspecified-high。
 
-- [ ] 20. 请求只能收紧 + 安全参数不可改写
+- [x] 20. 请求只能收紧 + 安全参数不可改写
   Do: 用真实提交端点验收：请求只能收紧模板上限，越界返回 422 `exceeds_template_limit` 且不写任务不建 Pod；合法请求持久化实际收紧值。安全参数覆盖与回调白名单由 155、156。
   Red: `go test ./internal/api -run '^TestTightenOnly$' -count=1` → `a widened budget must return exceeds_template_limit`
   Min: 共享校验器（22/72 复用同一实现，不另写）。
@@ -392,7 +392,7 @@
   Commit: `feat(api): reject widened and security-overriding requests`
   Recommended task executor category: deep-low。
 
-- [ ] 21. 并发幂等只产生一个尝试
+- [x] 21. 并发幂等只产生一个尝试
   Do: 同键同内容并发：一条 202、其余 200 且同一 taskId；配额满时零 attempt；释放配额后恰一个初始 attempt 与一个 Pod；同键不同内容一条 409 `idempotency_conflict`。
   Red: `go test ./internal/dispatch -run '^TestConcurrentIdempotentOneTaskAcrossAdmission$' -count=1` → `one submission key must have one task, zero attempts before admission and one after`
   Min: 复用 68 的幂等语义与 12 的准入事务，不新增逻辑。
@@ -402,7 +402,7 @@
   Commit: `test(dispatch): one attempt per idempotency key under concurrency`
   Recommended task executor category: deep-low。
 
-- [ ] 22. 模板 v3 校验与版本钉住
+- [x] 22. 模板 v3 校验与版本钉住
   Do: 只接受已校验的 v3 模板（`spec` 结构、`varSchema`、`tools`、`limits`），未通过校验的模板不能绑定；绑定写入 `template_id`、`template_version`、`template_hash` 三列。
   Red: `go test ./internal/api -run '^TestTemplateV3Validation$' -count=1` → `an invalid v3 spec must not be bindable`
   Min: 校验器 + 绑定写入；复用 67 的两条路由。
@@ -412,7 +412,7 @@
   Commit: `feat(api): validate v3 templates and pin bindings`
   Recommended task executor category: deep-low。
 
-- [ ] 23. 取消排队任务：直接终止、零 attempt
+- [x] 23. 取消排队任务：直接终止、零 attempt
   Do: `POST /api/v1/tasks/{taskId}/commands` 带 `type=cancel`：以空期望绑定记录命令，对 `queued` 任务在同一事务内原子转 `cancelled`（释放预留、发 `task_cancelled`），返回带 `commandId` 与状态的回执，审计行带同一 `commandId`；attempt 数前后都为 0。对 `needs_classification` 与 `starting` 返回 409 `state_conflict`，不写终态、不发事件。
   Cancellation contract（本组三个单元共同满足，逐条由各自断言验收）：`queued` 原子转为 `cancelled`（本单元）；`running` 先转为 `cancel_requested`（单元 101）；`cancel_requested` 只有确认停止后才转为 `cancelled`（单元 102）。
   Red: `go test ./internal/api -run '^TestCancelQueuedViaCommand$' -count=1` → `cancelling a queued task must go through the commands route and create no attempt`
@@ -423,7 +423,7 @@
   Commit: `feat(api): cancel a queued task through the command route`
   Recommended task executor category: deep-low。
 
-- [ ] 24. 命令六态与幂等回执
+- [x] 24. 命令六态与幂等回执
   Do: `POST /api/v1/tasks/{taskId}/commands` 只走签收的五条边（`recorded→accepted`、`accepted→applied`、`applied→completed`、`applied→unknown`、`accepted→rejected`），同 `commandId` 重放返回同一回执；未知任务 404、跨项目 403。命令确认期限由签收列 `updated_at` 加代码常量 `commandConfirmWindow`（默认 60 秒，不写库、不进回执）计算，104 消费同一常量；对已终态任务的取消短路由 178 负责；边的完整性、同名事件与重放回执以外的语义分别由 162、188 负责。
   Red: `go test ./internal/api -run '^TestCommandSixStates$' -count=1` → `a replayed commandId must return the original receipt`
   Min: 复用 57 的 command 边表与 50 的关联约束。
@@ -433,7 +433,7 @@
   Commit: `feat(api): command lifecycle with idempotent receipts`
   Recommended task executor category: deep-low。
 
-- [ ] 25. 只列出指定任务的产物索引
+- [x] 25. 只列出指定任务的产物索引
   Do: 项目成员调用 `GET /api/v1/tasks/{taskId}/artifacts`，取得本任务的产物 ID、类型、字节数与 SHA-256；列表不返回私有对象地址或签名链接。路由归属 25；本组另一个签收入口 `GET /api/v1/artifacts/{artifactId}/download` 的鉴权和签发由单元 107 实现。
   Red: `go test ./internal/api -run '^TestArtifactIndexIsTaskScoped$' -count=1` → `task A index must not contain an artifact from task B in the same project`
   Min: 从任务确定所属项目，校验成员资格后按 taskId 读索引；不用列桶权限。
@@ -443,7 +443,7 @@
   Commit: `feat(api): list artifact metadata by task`
   Recommended task executor category: deep-low。
 
-- [ ] 26. 交付契约：不合并、不推送、终态回调
+- [x] 26. 交付契约：不合并、不推送、终态回调
   Do: 交付只返回补丁与报告，不自动合并、不推送分支；webhook 仅在终态决策提交后触发一次，携带 `taskId`、终态、`terminal_reason`、产物摘要与事件游标。
   Red: `go test ./internal/api -run '^TestDeliveryDoesNotMergeOrPush$' -count=1` → `delivery must not push or merge`
   Min: 复用 95 的交付判定与 60 的仲裁。
@@ -453,7 +453,7 @@
   Commit: `feat(api): delivery without merge or push`
   Recommended task executor category: deep-low。
 
-- [ ] 27. M2 回归：门槛 1 创建回执丢失
+- [x] 27. M2 回归：门槛 1 创建回执丢失
   Do: 在真实集群风格夹具上注入「创建回执丢失」，断言同一 attempt 名重发恰产生一个 Pod、零二次执行、任务进入正确终态。
   Red: `go test ./internal/gates -run '^TestGate1LostCreateReceipt$' -count=1` → `a lost create receipt must still yield exactly one pod`
   Min: 复用 78 的恢复与 81 的驱动骨架。
@@ -463,7 +463,7 @@
   Commit: `test(gates): gate 1 lost create receipt`
   Recommended task executor category: unspecified-high。
 
-- [ ] 28. 角色矩阵落地
+- [x] 28. 角色矩阵落地
   Do: `GET/POST/DELETE /api/v1/projects/{projectId}/members` 按签收词表 `owner / submitter / reviewer` 执行权限：成员管理（增删改角色）需 `owner`；`submitter` 与 `reviewer` 无成员管理权；越权返回签收码 403 `forbidden` 并写拒绝审计；平台管理员无该项目负责人身份时不能代授。
   Red: `go test ./internal/api -run '^TestMemberRoleMatrix$' -count=1` → `a submitter must not manage project members`
   Min: 授权层 + 三条成员路由（由夹具注入身份）。
@@ -473,7 +473,7 @@
   Commit: `feat(api): member role matrix`
   Recommended task executor category: deep-low。
 
-- [ ] 29. 按调用者授权域检索审计记录
+- [x] 29. 按调用者授权域检索审计记录
   Do: 唯一检索入口 `GET /api/v1/audit`。负责人限自己负责的项目；平台管理员和部署授权的合规只读身份限其授权域，无须成为目标项目成员。普通 `submitter`/`reviewer` 没有审计读取权。项目、任务、操作者、时间、动作过滤和游标分页只能缩小授权域。
   Red: `go test ./internal/api -run '^TestAuditQueryStaysInAuthorizedScope$' -count=1` → `authorized compliance reader without membership must receive only in-scope audit rows`
   Min: 复用 28 的负责人判断和可信部署授权，先确定可读项目集合，再查 59 的只增账本；无身份 401，无读取权或显式请求域外项目 403 `forbidden`。
@@ -483,7 +483,7 @@
   Commit: `feat(api): query audit within the caller's authorized scope`
   Recommended task executor category: deep-low。
 
-- [ ] 30. 诊断视图：四段耗时
+- [x] 30. 诊断视图：四段耗时
   Do: `GET /api/v1/tasks/{taskId}/diagnostics` 返回排队段、启动段、运行段、外部依赖段四段耗时（未发生的段为 null，不得用 0 代替）、最近失败原因与 Pod 摘要（不含凭证）；只读面，允许项目成员与获准的平台 SRE 读取其授权范围。
   Red: `go test ./internal/api -run '^TestDiagnosticsFourSegments$' -count=1` → `a never-started task must report a null start segment`
   Min: 只读查询；耗时由已提交时间戳相减，缺失段输出 null；`/attempts` 与 `/events` 的分页由 157、158 两行分别实现；获准 SRE 的授权判定取自 M0 §1 的可信部署身份，与 29、150 同源，复用 134 注入的主体。
@@ -493,7 +493,7 @@
   Commit: `feat(api): four-segment task diagnostics`
   Recommended task executor category: deep-low。
 
-- [ ] 31. 人工审阅：对已验证成功任务接受或驳回
+- [x] 31. 人工审阅：对已验证成功任务接受或驳回
   Do: `POST /api/v1/tasks/{taskId}/review` 只对 `succeeded` 任务可用（M0 §2：对已验证成功任务接受或驳回），角色限本项目 `reviewer`；`accepted` 无需理由，`rejected` 必填原因；同一任务只能有一条 `accepted`；每次决策写一条 `task_reviews` 并追加 `review_recorded` 事件与审计。
   Red: `go test ./internal/api -run '^TestReviewOnlyOnSucceeded$' -count=1` → `a queued task must not be reviewable`
   Min: 复用 48 的唯一索引与 59 的事务；不引入 `awaiting_review` 状态（PRD 9.1 规则 6：v1.0 不产生该进入路径）。
@@ -513,7 +513,7 @@
   Commit: Y | `feat(console): scaffold vite app with auth and generated contract types`
   Recommended task executor category: unspecified-high。
 
-- [ ] 33. 页面：项目列表与项目概览
+- [x] 33. 页面：项目列表与项目概览
   Do: 项目列表（真实 API、空/加载/错误三态、配额与运行中数量）与项目概览（模板版本、成员、最近任务）；无 `PendingPanel` 占位。
   Red: `bun test console/src/pages/projects.test.tsx` → `ProjectsPage must render real project rows from the API`
   Min: 复用 32 的类型与请求层；组件测试注入 mock 客户端。
@@ -523,7 +523,7 @@
   Commit: `feat(console): project list and overview`
   Recommended task executor category: visual-engineering。
 
-- [ ] 34. 页面：任务提交向导
+- [x] 34. 页面：任务提交向导
   Do: 选择项目与模板、填分类与输入、展示实际生效上限（只收紧），提交后跳转任务详情并显示 202 与幂等键；越界在客户端先拦一次、服务端 422 时精确回显字段。
   Red: `bun test console/src/pages/submit-wizard.test.tsx` → `the wizard must show the effective tightened limits`
   Min: 复用 20 的校验器契约与 9 的提交接口。
@@ -533,7 +533,7 @@
   Commit: `feat(console): task submission wizard`
   Recommended task executor category: visual-engineering。
 
-- [ ] 35. 页面：模板详情
+- [x] 35. 页面：模板详情
   Do: 模板详情页展示 v3 `spec`、`varSchema`、`tools`、`limits` 与已绑定任务数；未通过校验的模板标红并给出字段路径。
   Red: `bun test console/src/pages/template-detail.test.tsx` → `an invalid template must show its field path`
   Min: 复用 22 的校验输出。
@@ -543,7 +543,7 @@
   Commit: `feat(console): template detail page`
   Recommended task executor category: visual-engineering。
 
-- [ ] 36. SSE 客户端：续传与游标持久化
+- [x] 36. SSE 客户端：续传与游标持久化
   Do: 用 `fetch` 流式读取替代 `EventSource`（浏览器鉴权头），持久化最后游标并在重连时以 `Last-Event-ID` 续传；同一任务只允许一个活动订阅。
   Red: `bun test console/src/lib/sse.test.ts` → `the client must resume from the persisted cursor`
   Min: 复用 7 的语义；解析 SSE 帧含注释行心跳。
@@ -553,7 +553,7 @@
   Commit: `feat(console): fetch-based resumable SSE client`
   Recommended task executor category: deep-low。
 
-- [ ] 37. M4 演练：20 个并发任务基线
+- [x] 37. M4 演练：20 个并发任务基线
   Do: 在真实测试集群恢复 44 的候选镜像对并核对运行时 imageID。对两个白名单项目共提交 20 个任务，记录任务 ID、四段耗时、镜像摘要和证据路径。138、139 在这一批任务中注入容量不足与驱逐，140 汇总这次运行，不再提交一批任务。
   Red: `bash scripts/drill-20.sh` → 未实现时 `drill-20: baseline file not produced`
   Min: 脚本 + 基线 JSON；复用 10/92 的时间戳。
@@ -563,7 +563,7 @@
   Commit: `test(drill): 20-task concurrency baseline`
   Recommended task executor category: unspecified-high。
 
-- [ ] 38. 北极星度量端点
+- [x] 38. 北极星度量端点
   Do: `GET /api/v1/metrics/north-star` 按接受记录的周窗口，对已验证成功且被人工接受的任务 ID 去重计数；它是任务数，不是成功率或占比。
   Red: `go test ./internal/api -run '^TestNorthStarMetric$' -count=1` → `north star numerator must count accepted successes only`
   Min: 只读聚合查询；复用 31 的接受记录。
@@ -573,7 +573,7 @@
   Commit: `feat(api): north star metric`
   Recommended task executor category: deep-low。
 
-- [ ] 39. 旧 Bun 控制面退役与迁移说明
+- [x] 39. 旧 Bun 控制面退役与迁移说明
   Do: 退役 `src/orchestrator/` 的控制面职责（保留 Worker 侧），把入口指向 Go 控制面；写迁移说明：旧表/旧事件/旧 SSE 与新契约的对照、兼容期与不可迁移项。
   Red: `bun test test/legacy-retirement.test.ts` → `the legacy orchestrator entry must not start the old control plane`
   Min: 只删控制面路径与新增说明，不改 Worker 行为。
@@ -583,7 +583,7 @@
   Commit: `refactor: retire the legacy bun control plane`
   Recommended task executor category: unspecified-low。
 
-- [ ] 40. 运维手册：部署与迁移
+- [x] 40. 运维手册：部署与迁移
   Do: 写成可执行的部署与迁移手册（顺序、回滚前置、幂等重跑、失败停点、验证命令），每条命令可直接复制执行并附预期输出。
   Red: `bash scripts/runbook-check.sh deploy` → 未实现时 `runbook-check: deploy section missing executable commands`
   Min: 手册 + 检查脚本（解析命令块并 shellcheck）。
@@ -626,7 +626,7 @@
   Commit: Y | `docs(plan): freeze M0 contract, route inventory and response matrix`
   Recommended task executor category: deep-low。
 
-- [ ] 42. 共享执行夹具与就绪/身份
+- [x] 42. 共享执行夹具与就绪/身份
   Do: 提供校验过的共享执行夹具（v3 `spec` + `testdata/template-v3.json`）；Worker 内部 `/readyz` 与 `/internal/attempts/{id}/observations` 在 mTLS 身份下可用，匿名/错角色被拒。
   Red: `go test ./internal/api -run '^TestWorkerInboundIdentity$' -count=1` → `an anonymous internal call must be rejected`
   Min: 夹具文件 + 内部路由身份检查。
@@ -636,7 +636,7 @@
   Commit: `feat(worker): shared execution fixture and inbound identity`
   Recommended task executor category: deep-high。
 
-- [ ] 43. 控制面身份：用户登记与密码哈希
+- [x] 43. 控制面身份：用户登记与密码哈希
   Do: `users` 表落地 argon2id 哈希（含盐与参数）、唯一邮箱、`disabled_at`；创建用户与改密都只存哈希；明文永不落库也不进日志。
   Red: `go test ./internal/authz -run '^TestPasswordHashedArgon2id$' -count=1` → `stored password must be an argon2id hash`
   Min: 哈希器 + 用户仓储；参数可配置但必须可验证。
@@ -646,7 +646,7 @@
   Commit: `feat(auth): argon2id password storage`
   Recommended task executor category: deep-low。
 
-- [ ] 44. 双镜像构建与摘要登记
+- [x] 44. 双镜像构建与摘要登记
   Do: 构建控制面与 Worker 两个镜像，登记摘要与版本标签，同源代码的镜像摘要可复现；构建失败不产出标签。
   Red: `bash scripts/build-images.sh` → 未实现时 `build-images: controlplane image digest missing`
   Min: Dockerfile × 2 + 脚本；复用 15 的旧镜像摘要。
@@ -656,7 +656,7 @@
   Commit: `build: reproducible control plane and worker images`
   Recommended task executor category: unspecified-low。
 
-- [ ] 45. 前端登录与令牌刷新拦截器
+- [x] 45. 前端登录与令牌刷新拦截器
   Do: 浏览器端登录/登出、内存持有 access 令牌、`401` 时用 refresh 换一次并重放原请求（只重放一次，防循环）；刷新失败跳登录并清态。
   Red: `bun test console/src/lib/auth.test.ts` → `a 401 must trigger exactly one refresh and one replay`
   Min: 请求层拦截器；不把 refresh 存 localStorage。
@@ -666,7 +666,7 @@
   Commit: `feat(console): login and single-shot token refresh`
   Recommended task executor category: visual-engineering。
 
-- [ ] 46. 保留期清理作业
+- [x] 46. 保留期清理作业
   Do: 按保留期清理事件与产物：以 `retention_reset` 前移水位、保留终态任务与审计、删除对象存储内容；清理幂等、可续跑、不破坏回放语义。
   Red: `go test ./internal/events -run '^TestRetentionCleanupAdvancesWatermark$' -count=1` → `cleanup must advance the watermark with one retention_reset`
   Min: 复用 64 的水位语义；作业带租约防并发。
@@ -676,7 +676,7 @@
   Commit: `feat(events): retention cleanup with watermark`
   Recommended task executor category: deep-low。
 
-- [ ] 47. 模板绑定 CHECK 改为签收真值表
+- [x] 47. 模板绑定 CHECK 改为签收真值表
   Do: 把单向 `tasks_template_binding_check` 改成真值表：`needs_classification` 与分类超时的 `rejected` 允许三字段全空；其余状态必须 `template_id`、`template_version`、`template_hash` 同时非空，且禁止 SQL NULL 逃逸。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/testdb -run '^TestTemplateBindingTruthTable$' -count=1` → `unbound queued row must be rejected`
   Min: 两份 DDL 的 CHECK 表达式改写；`internal/testdb/columns_test.go:158-177` 现把错误单向约束钉成期望值，改为签收真值表。
@@ -686,7 +686,7 @@
   Commit: `fix(db): enforce the signed template-binding truth table`
   Recommended task executor category: deep-high — 一条约束加一张表测试，按协议改用 deep-high 通道。
 
-- [ ] 48. 单把未释放仓库锁 + 每任务一次接受
+- [x] 48. 单把未释放仓库锁 + 每任务一次接受
   Do: `repo_locks` 加部分唯一索引 `UNIQUE (project_id, repo_url) WHERE released_at IS NULL`，同一仓库两条未释放锁被拒、释放后可再获取。审阅唯一键由 160。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/testdb -run '^TestSingleUnreleasedRepoLock$' -count=1` → `two unreleased locks on one repo must be rejected`
   Min: 两份 DDL 加部分唯一索引。
@@ -696,7 +696,7 @@
   Commit: `fix(db): single unreleased repo lock and single accepted review`
   Recommended task executor category: deep-high — 两条索引，按协议改用 deep-high 通道。
 
-- [ ] 49. `projects`/`project_repos` 已签收状态列
+- [x] 49. `projects`/`project_repos` 已签收状态列
   Do: `projects` 加 `version bigint NOT NULL DEFAULT 0`、`allowed_resource_profiles jsonb`、`status`；`project_repos` 加 `allowed boolean NOT NULL DEFAULT true`。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/testdb -run '^TestProjectVersionAndRepoAllowlist$' -count=1` → `projects.version missing`
   Min: 两份 DDL；期望列集补 4 列。
@@ -706,7 +706,7 @@
   Commit: `feat(db): project version, resource profiles and repo allowlist`
   Recommended task executor category: deep-high。
 
-- [ ] 50. 命令与事件的 attempt 关联约束
+- [x] 50. 命令与事件的 attempt 关联约束
   Do: `commands.attempt_id` 与 `task_events.attempt_id` 在有 attempt 时必须非空，且必须指向同一任务的 attempt（CHECK + 触发器），两份方言同步。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/testdb -run '^TestCommandEventAttemptAssociation$' -count=1` → `cross-task attempt must be rejected`
   Min: DDL 约束与触发器；夹具用例。
@@ -716,7 +716,7 @@
   Commit: `feat(db): bind commands and events to the owning attempt`
   Recommended task executor category: deep-high。
 
-- [ ] 51. 迁移独立裁决与真实 15 表平价
+- [x] 51. 迁移独立裁决与真实 15 表平价
   Do: 逐条对照 M0 §3/§4 与 PRD 13.1/13.2 出裁决表（列、约束、负向写入各一行），并让平价比较器跑真实 15 表；不写新行为代码。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/testdb -run '^TestParityRealTables$' -count=1` → 新列未同步时 `column set differs for tasks`
   Min: 只补裁决表与平价用例；任何 FAIL 行开新单元，不在此处顺手改。
@@ -766,7 +766,7 @@
   Commit: `test(db): real cross-dialect parity and write boundary`
   Recommended task executor category: unspecified-high。
 
-- [ ] 56. 任务迁移边表与触发者/证据
+- [x] 56. 任务迁移边表与触发者/证据
   Do: `internal/store` 任务边表（PRD 9.1 全边）；非法边返回 `ErrIllegalTransition`；每次迁移必须带 actor 与独立 trigger evidence。
   Red: `go test ./internal/store -run '^TestTaskEdgesMatchSignedTable$' -count=1` → `queued→succeeded must be rejected`
   Min: 由 M0 §3 生成边表；`transition(...)` 校验 from/版本。
@@ -776,7 +776,7 @@
   Commit: `feat(store): signed task transition table`
   Recommended task executor category: deep-low。
 
-- [ ] 57. attempt 与 command 边表
+- [x] 57. attempt 与 command 边表
   Do: attempt 边表（PRD 9.2，含 `launching→launch_failed`）逐条接受合法边、拒绝非法边。command 六态边由 162。
   Red: `go test ./internal/store -run '^TestAttemptEdges$' -count=1` → `bound→running must be rejected`
   Min: 复用 56 的机制，两张表。
@@ -786,7 +786,7 @@
   Commit: `feat(store): attempt and command transition tables`
   Recommended task executor category: deep-low。
 
-- [ ] 58. fence 单调递增与陈旧拒绝
+- [x] 58. fence 单调递增与陈旧拒绝
   Do: 同一任务下新 attempt 的 fence 必须大于上一条；写入前校验 `(attemptId, fence)` 与当前绑定一致；保留 `UNIQUE(task_id, fence)`。
   Red: `go test ./internal/store -run '^TestFencePreviousValueCannotWriteCurrentAttempt$' -count=1` → `the previous fence must not authorize a write to the current attempt`
   Min: 分配在任务行锁下串行；写入前置比较。
@@ -796,7 +796,7 @@
   Commit: `feat(store): monotonic fence and stale rejection`
   Recommended task executor category: deep-low。
 
-- [ ] 59. 状态 + 事件 + 审计同事务回滚
+- [x] 59. 状态 + 事件 + 审计同事务回滚
   Do: 迁移事务内更新 version/status、用共享 `Append` 写映射事件（`payload.transition`）、写 `audit_log` 引用返回的游标；审计写入失败必须整体回滚。
   Red: `go test ./internal/store -run '^TestTransitionEvidenceAuditFailureRollsBack$' -count=1` → `a failed matching transition audit must roll back state, version, cursor and event`
   Min: 审计探针只在看到期望 actor/attempt/evidence/version/cursor 时抛 `audit_probe`。
@@ -806,7 +806,7 @@
   Commit: `feat(store): atomic transition, event and audit`
   Recommended task executor category: ultrabrain — 事务边界最容易写错。
 
-- [ ] 60. 终态仲裁与迟到证据只记审计
+- [x] 60. 终态仲裁与迟到证据只记审计
   Do: 锁内重读任务；已终态禁止再迁移、禁新终态事件、禁 webhook 决策；迟到 refs 差异只写一条去重 `delivery_contract_violated` 审计；`willRetry` 与续跑不是停止证据。
   Red: `go test ./internal/store -run '^TestTerminalImmutableLateRefsAuditOnly$' -count=1` → `late ref evidence must add one violation audit without replacing the committed terminal result`
   Min: 仲裁函数在 `transition` 前执行；复用 59 的事务。
@@ -816,7 +816,7 @@
   Commit: `feat(store): terminal arbitration with late-evidence audit`
   Recommended task executor category: ultrabrain — 竞态与证据语义交织。
 
-- [ ] 61. 有序回放与排他游标
+- [x] 61. 有序回放与排他游标
   Do: `Replay(taskId, after, limit)` 严格升序、排他于 `after`；两页边界与 `limit` 校验。
   Red: `go test ./internal/events -run '^TestReplayOrderedExclusive$' -count=1` → `replay must start strictly after the supplied cursor`
   Min: 一条 SQL 查询 + 参数校验。
@@ -826,7 +826,7 @@
   Commit: `feat(events): ordered exclusive replay`
   Recommended task executor category: deep-low。
 
-- [ ] 62. 提交后唤醒、回滚不唤醒
+- [x] 62. 提交后唤醒、回滚不唤醒
   Do: 只有提交成功后才发唤醒；回滚不留事件也不唤醒；提交后、通知前崩溃，重连仍能回放。
   Red: `go test ./internal/events -run '^TestNotifyAfterCommitOnly$' -count=1` → `rollback must not notify`
   Min: `Append` 保持不通知；调用方在 commit 后调用 `Notify(taskId)`。
@@ -836,7 +836,7 @@
   Commit: `feat(events): notify only after commit`
   Recommended task executor category: deep-low。
 
-- [ ] 63. 丢失唤醒的有界补齐
+- [x] 63. 丢失唤醒的有界补齐
   Do: 唯一唤醒丢失时按库补齐（可配置有界间隔）；不得依赖通知携带事件。
   Red: `go test ./internal/sse -run '^TestLostWakeupCatchUp$' -count=1` → `a lost wakeup must still deliver the committed row`
   Min: 发送循环等待超时后重读库。
@@ -846,7 +846,7 @@
   Commit: `feat(sse): bounded catch-up when a wakeup is lost`
   Recommended task executor category: deep-low。
 
-- [ ] 64. `source_gap` 与 `retention_reset` 回放
+- [x] 64. `source_gap` 与 `retention_reset` 回放
   Do: 回放 `source_gap`（边界可空）；客户端游标低于水位时先送 `retention_reset` 再补保留的语义事件由 163。
   Red: `go test ./internal/sse -run '^TestGapReplay$' -count=1` → `a client beyond the retained range must receive source_gap`
   Min: 在回放路径读取任务水位与保留事件。
@@ -856,7 +856,7 @@
   Commit: `feat(sse): replay gaps and retention resets`
   Recommended task executor category: deep-low。
 
-- [ ] 65. 原子创建项目与首位负责人
+- [x] 65. 原子创建项目与首位负责人
   Do: `POST /api/v1/projects` 在同一事务写项目、`project_members` 首位负责人与审计；`initialOwnerUserId` 未知返回 422 `invalid_initial_owner` 且不落任何行。配额上限由 164。
   Red: `go test ./internal/api -run '^TestProjectCreateAtomic$' -count=1` → `unknown initialOwnerUserId must write no rows`
   Min: 单事务插入项目 + owner + audit；`UNIQUE`/计数检查在事务内。
@@ -866,7 +866,7 @@
   Commit: `feat(api): atomic project creation with first owner`
   Recommended task executor category: deep-low。
 
-- [ ] 66. `PATCH /projects/{projectId}` 版本守卫
+- [x] 66. `PATCH /projects/{projectId}` 版本守卫
   Do: 负责人携带 `If-Match` 更新；版本不匹配返回 409 `version_conflict`，成功则 `projects.version` 加一。
   Red: `go test ./internal/api -run '^TestProjectPatchIfMatch$' -count=1` → `stale If-Match must return version_conflict`
   Min: 单条更新 `WHERE id=$1 AND version=$2`。
@@ -876,7 +876,7 @@
   Commit: `feat(api): versioned project patch`
   Recommended task executor category: deep-low。
 
-- [ ] 67. 凭证只写与模板映射
+- [x] 67. 凭证只写与模板映射
   Do: `PUT /api/v1/projects/{projectId}/credentials` 只写不读：`GET` 返回 405，`PUT` 响应体只含 `updatedAt` 且不回显密文。模板映射由 165。
   Red: `go test ./internal/api -run '^TestCredentialsWriteOnly$' -count=1` → `GET credentials must return 405`
   Min: 两条路由；凭证走加密列，响应体只含 `updatedAt`。
@@ -886,7 +886,7 @@
   Commit: `feat(api): write-only credentials and template mapping`
   Recommended task executor category: deep-low。
 
-- [ ] 68. 幂等键语义：重放、冲突、缺失
+- [x] 68. 幂等键语义：重放、冲突、缺失
   Do: 同键同内容返回 200 并带 `Idempotent-Replay: true` 与同一任务；重放比较原始指纹，不重新解析默认值。冲突与缺键由 166、167。
   Red: `go test ./internal/api -run '^TestIdempotentReplay$' -count=1` → `a replayed key with the same fingerprint must return 200`
   Min: 依赖 `UNIQUE(project_id, idempotency_key)` 与指纹比较。
@@ -896,7 +896,7 @@
   Commit: `feat(api): idempotency replay, conflict and missing key`
   Recommended task executor category: deep-low。
 
-- [ ] 69. 项目白名单与基线解析
+- [x] 69. 项目白名单与基线解析
   Do: 项目 `status`/白名单不允许时返回 403 `project_not_allowed` 并写拒绝审计、不创建任务。基线提交解析由 168。
   Red: `go test ./internal/api -run '^TestProjectNotAllowed403$' -count=1` → `a disallowed project must write a rejection audit and no task`
   Min: 复用 9 的事务前置检查；基线解析在提交事务内完成。
@@ -906,7 +906,7 @@
   Commit: `feat(api): project allowlist and baseline resolution`
   Recommended task executor category: deep-low。
 
-- [ ] 70. 队列位置：同原因 FIFO 与解除后置空
+- [x] 70. 队列位置：同原因 FIFO 与解除后置空
   Do: `queuePosition` 按同项目同原因内的入列顺序计算；原因解除或任务进入 `starting` 后必须为 null；不同项目互不影响。
   Red: `go test ./internal/api -run '^TestQueuePositionFIFO$' -count=1` → `queuePosition must be null once unblocked`
   Min: 只读查询，按 `queued_at` 与原因分组计数；不持久化位置。
@@ -916,7 +916,7 @@
   Commit: `feat(api): FIFO queue position`
   Recommended task executor category: deep-low。
 
-- [ ] 71. 任务列表与任务详情
+- [x] 71. 任务列表与任务详情
   Do: `GET /api/v1/projects/{projectId}/tasks` 支持状态/分类/时间筛选与分页，越界页码 422。任务详情字段由 169。
   Red: `go test ./internal/api -run '^TestTaskListFilters$' -count=1` → `an out-of-range page must be rejected`
   Min: 只读查询 + 授权；截止时间字段缺失时输出 null 而非零值。
@@ -926,7 +926,7 @@
   Commit: `feat(api): task list and detail`
   Recommended task executor category: deep-low。
 
-- [ ] 72. 补分类 PATCH：版本化绑定与重新校验
+- [x] 72. 补分类 PATCH：版本化绑定与重新校验
   Do: `PATCH /api/v1/tasks/{taskId}` 在版本守卫下把 `needs_classification` 任务绑定模板、写入 `execution_input` 分类、设 `queued_deadline`；用 20 的同一校验器对新模板重校验，超限返回 422 `exceeds_template_limit` 且任务保持未分类、无模板、无截止时间。
   Red: `go test ./internal/api -run '^TestClassificationPatch$' -count=1` → `over-limit classification must stay needs_classification`
   Min: 单事务：校验 → 绑定 → 转换到 `queued` → 事件。
@@ -936,7 +936,7 @@
   Commit: `feat(api): versioned classification patch`
   Recommended task executor category: deep-low。
 
-- [ ] 73. 原因变化才发事件 + 配额留位
+- [x] 73. 原因变化才发事件 + 配额留位
   Do: 队列原因只在变化时追加一次 `task_queued`，原因不变不追加第二条。预留扣减的一次性由 186 断言。
   Red: `go test ./internal/admission -run '^TestQueueReasonChangeOnly$' -count=1` → `an unchanged queue reason must not append a second task_queued`
   Min: 复用 5 的 Append；预留写入同一事务。
@@ -946,7 +946,7 @@
   Commit: `feat(admission): reason-change events and single reservation`
   Recommended task executor category: deep-low。
 
-- [ ] 74. 超时准入保留占用直至停止证明
+- [x] 74. 超时准入保留占用直至停止证明
   Do: 已超时但未经停止证明的 attempt 继续占用配额与写锁；只有在证实原 UID 已停止（UID 消失或同一 attempt 的停止证据）后才释放。仅收到删除回执或清理失败都不算停止，不得释放。
   Red: `go test ./internal/admission -run '^TestTimeoutKeepsLeaseUntilStopProof$' -count=1` → `a timed-out attempt must keep its lease until stop proof`
   Min: 释放路径要求 stop evidence；复用 12/16 的认领逻辑。
@@ -956,7 +956,7 @@
   Commit: `feat(admission): hold leases until stop proof`
   Recommended task executor category: deep-low。
 
-- [ ] 75. 无 attempt 的排队超时跨重启
+- [x] 75. 无 attempt 的排队超时跨重启
   Do: `queued_deadline` 到期且零 attempt 时在独立进程重启后仍收敛为 `failed`/`queue_timeout` 并发一次 `task_failed`；扫描按任务表而非 attempt 表。
   Red: `go test ./internal/admission -run '^TestQueueExpiryAfterRestartWithoutAttempt$' -count=1` → `restart must expire the original queue deadline with zero attempts and one task_failed`
   Min: 子进程测试打开父进程的同一 SQLite 文件；启动扫描。
@@ -966,7 +966,7 @@
   Commit: `feat(admission): queue expiry survives restart`
   Recommended task executor category: deep-low。
 
-- [ ] 76. 启动/运行超时保留 attempt 与清理
+- [x] 76. 启动/运行超时保留 attempt 与清理
   Do: 启动截止到点后任务落 `failed_start`（`start_timeout`），`bound` attempt 保留到 `bound→abandoned` 才收敛，不立即释放租约。运行超时由 170。
   Red: `go test ./internal/admission -run '^TestStartTimeoutKeepsBound$' -count=1` → `start timeout must keep the bound attempt until stop proof`
   Min: 复用 74 的租约规则与 57 的边表。
@@ -976,7 +976,7 @@
   Commit: `feat(admission): start and run timeouts keep their attempts`
   Recommended task executor category: deep-low。
 
-- [ ] 77. 发送与撤销串行化
+- [x] 77. 发送与撤销串行化
   Do: 取消在 `createSentAt` 之后、实际发送之前提交时，发送路径必须在同一任务行锁下重查状态/版本/当前 attempt/fence 与撤销位，撤销已提交则零创建请求；`createSentAt` 只表示「可能已发送」。
   Red: `go test ./internal/api -run '^TestCancelQueuedAfterCreateMarkerBeforeSend$' -count=1` → `cancellation committed before transport send must leave create requests at zero`
   Min: 锁内重查 + 记录发送屏障；不使用 `AlreadyExists` 作为所有权证明。
@@ -986,7 +986,7 @@
   Commit: `feat(dispatch): serialize send against revocation`
   Recommended task executor category: deep-high — 竞态窗口。
 
-- [ ] 78. 同名重发认领与迟到清理
+- [x] 78. 同名重发认领与迟到清理
   Do: 崩溃恢复时以确定名重发一次，`AlreadyExists` 仅在与本 attempt 标签/UID 匹配且仍可派发时认领；不得产生第二个 Pod。迟到清理由 171。
   Red: `go test ./internal/dispatch -run '^TestSameNameRecovery$' -count=1` → `crash recovery must leave exactly one pod for the attempt`
   Min: 恢复路径读 `launch_intent`；清理以 UID 为前置。
@@ -996,7 +996,7 @@
   Commit: `feat(dispatch): same-name recovery and late create cleanup`
   Recommended task executor category: deep-low。
 
-- [ ] 79. 出向白名单与真实隔离夹具
+- [x] 79. 出向白名单与真实隔离夹具
   Do: NetworkPolicy 只允许 DNS、仓库、对象存储、控制面与模型代理；用真实集群夹具证明白名单目标可达、非白名单目标被拒。
   Red: `go test ./internal/dispatch -run '^TestEgressPolicy$' -count=1` → `an unlisted egress target must be denied`
   Min: 策略清单 + 夹具脚本；夹具不在本单元跑真实集群时先以 golden 断言。
@@ -1006,7 +1006,7 @@
   Commit: `feat(dispatch): egress allowlist policy`
   Recommended task executor category: unspecified-low。
 
-- [ ] 80. 优雅停机：停止收单、排空、关闭订阅
+- [x] 80. 优雅停机：停止收单、排空、关闭订阅
   Do: `SIGTERM` 后停止接受新提交、排空进行中的事务、关闭 SSE 订阅并以 0 退出；未完成任务保留持久化输入。
   Red: `go test ./cmd/controld -run '^TestShutdownDrains$' -count=1` → `shutdown must stop accepting new submissions`
   Min: 复用 2 的 shutdown 骨架，加排空钩子。
@@ -1016,7 +1016,7 @@
   Commit: `feat(controlplane): graceful drain on shutdown`
   Recommended task executor category: deep-low。
 
-- [ ] 81. M1 门槛 1/2/5 场景夹具
+- [x] 81. M1 门槛 1/2/5 场景夹具
   Do: 在 `controlplane/internal/gates` 写门槛 1 的真实场景驱动：创建回执丢失后同名重发恰一个 Pod；驱动可单独运行并留证据。门槛 2、5 由 172、173。
   Red: `go test ./internal/gates -run '^TestGate1$' -count=1` → `gate driver TestGate1 not implemented`
   Min: 复用 78/7/79 的实现，不新增产品行为。
@@ -1026,7 +1026,7 @@
   Commit: `test(gates): M1 gate scenario drivers`
   Recommended task executor category: unspecified-high — 真实夹具驱动。
 
-- [ ] 82. M1 判定与证据
+- [x] 82. M1 判定与证据
   Do: 单条命令跑 1/2/5，输出 `gates-m1.json`（每项 `name/ok/evidence`），并要求 51 的迁移裁决为 PASS；任一失败阻止后续波。
   Red: `go test ./internal/gates -run '^TestM1Exit$' -count=1` → 未实现时 `gates-m1.json not produced`
   Min: 聚合器 + 证据写入。
@@ -1036,7 +1036,7 @@
   Commit: `test(gates): M1 exit verdict`
   Recommended task executor category: unspecified-high。
 
-- [ ] 83. 观测接收器：认证、去重与落库前脱敏
+- [x] 83. 观测接收器：认证、去重与落库前脱敏
   Do: Worker 观测入口在 mTLS 身份校验后，用 `deliveryId` 去重、落盘 `receipt` 与脱敏事件（同一事务，ACK 即代表两者都已提交），并拒绝跨 attempt 身份。
   Red: `go test ./internal/api -run '^TestObservationReceiptAndSanitize$' -count=1` → `an ACK must imply both receipt and sanitized event are committed`
   Min: 接收器只允许白名单元数据与脱敏摘要；沿用 19 的规则。
@@ -1046,7 +1046,7 @@
   Commit: `feat(api): authenticated observation receipt with sanitized event`
   Recommended task executor category: deep-high — 跨进程契约。
 
-- [ ] 84. 有界投递队列、重试与背压
+- [x] 84. 有界投递队列、重试与背压
   Do: Worker 侧有界待确认队列：未确认保留、重投、背压与永久拒绝（4xx 明确不可重试）各自可控；Go 停机期间保留不丢。
   Red: `go test ./internal/api -run '^TestObservationRetryAndBackpressure$' -count=1` → `an unacknowledged observation must be retained`
   Min: 队列与退避；`deliveryId` 稳定。
@@ -1056,7 +1056,7 @@
   Commit: `feat(worker): bounded outbox with retry and backpressure`
   Recommended task executor category: deep-low。
 
-- [ ] 85. 订阅号与源序号、`source_gap` 边界
+- [x] 85. 订阅号与源序号、`source_gap` 边界
   Do: 观测携带 `subscriptionId` 与 `sourceSeq`，不同订阅可复用同一源序号而各自分配独立事件游标。断点边界由 174。
   Red: `go test ./internal/api -run '^TestSubscriptionSeqReuse$' -count=1` → `a reused sourceSeq on a new subscription must not collide`
   Min: 以 `(subscriptionId, sourceSeq)` 唯一 + 事件游标分配。
@@ -1066,7 +1066,7 @@
   Commit: `feat(api): subscription-scoped sequence and gap bounds`
   Recommended task executor category: deep-low。
 
-- [ ] 86. RPC 令牌自检与真实 Senpi 回归
+- [x] 86. RPC 令牌自检与真实 Senpi 回归
   Do: Worker 启动自检 `SENPI_RPC_REQUIRE_TOKEN=1`，缺失即拒绝启动；用真实 Senpi 会话跑通 Worker→Go→SSE 一条观测，断言 Go 不因 `agent_end` 直接判成功。
   Red: `bun test test/senpi-observation.test.ts` → 未设令牌时 `worker must refuse to start without RPC token`
   Min: 复用 15 的镜像与 83 的接收器。
@@ -1076,7 +1076,7 @@
   Commit: `feat(worker): enforce RPC token and prove real observation path`
   Recommended task executor category: deep-high。
 
-- [ ] 87. 从持久化输入重派（跨重启）
+- [x] 87. 从持久化输入重派（跨重启）
   Do: 重启后按持久化 `execution_input` 重建派发请求并派发，不依赖内存；同一任务只产生一个初始 attempt。
   Red: `go test ./internal/dispatch -run '^TestRedispatchFromStorage$' -count=1` → `an accepted task must be redispatchable from storage alone`
   Min: 复用 12 的准入事务与 9 的快照。
@@ -1086,7 +1086,7 @@
   Commit: `feat(dispatch): redispatch from persisted input`
   Recommended task executor category: deep-low。
 
-- [ ] 88. Pod UID 绑定与陈旧身份拒绝
+- [x] 88. Pod UID 绑定与陈旧身份拒绝
   Do: 观测/执行入口把 Pod UID 绑定到当前 attempt 并推进 `attempt_bound`（不产生任务迁移）；陈旧 UID 或跨 attempt 身份被拒并记 `stale_observation` 审计。
   Red: `go test ./internal/reconcile -run '^TestBindUIDAndRejectStale$' -count=1` → `a stale pod uid must be rejected with an audit and no receipt`
   Min: 以 `(attemptId, fence, podUid)` 校验；`attempt_bound` 不递增任务版本。
@@ -1096,7 +1096,7 @@
   Commit: `feat(reconcile): bind pod uid and reject stale identities`
   Recommended task executor category: deep-low。
 
-- [ ] 89. attempt 叶身份签发、续期与吊销
+- [x] 89. attempt 叶身份签发、续期与吊销
   Do: 为 (attempt, fence, uid) 签发短时叶证书（测试 issuer），支持续期与吊销；Pod 只能拿到本 attempt 叶身份与信任链，拿不到签发私钥或控制面凭证。
   Red: `go test ./internal/reconcile -run '^TestLeafIdentityScope$' -count=1` → `a pod must not receive the issuing private key`
   Min: 证书签发器 + 挂载清单。
@@ -1106,7 +1106,7 @@
   Commit: `feat(reconcile): scoped attempt leaf identity`
   Recommended task executor category: unspecified-high。
 
-- [ ] 90. 容量与镜像等待的排队原因
+- [x] 90. 容量与镜像等待的排队原因
   Do: 集群容量不足时置 `cluster_capacity`，原因由证据驱动、解除后清零并记录一次原因变化事件。镜像等待原因由 175。
   Red: `go test ./internal/reconcile -run '^TestCapacityReason$' -count=1` → `insufficient cluster capacity must queue with cluster_capacity`
   Min: 复用 10/73 的原因与事件机制。
@@ -1116,7 +1116,7 @@
   Commit: `feat(reconcile): evidence-driven capacity and image-pending reasons`
   Recommended task executor category: deep-low。
 
-- [ ] 91. 镜像拉取失败：终态与诊断
+- [x] 91. 镜像拉取失败：终态与诊断
   Do: 同 UID 的 `ErrImagePull`/`InvalidImageName` 提交 `queued→failed_start`（reason `image_pull_failed`），持久化 `image`、`container` 与脱敏 `reason`；拉取中不得判失败。
   Red: `go test ./internal/reconcile -run '^TestImagePullFailedPersistsTerminalDiagnostic$' -count=1` → `ErrImagePull on the bound UID must persist failed_start and its diagnostic`
   Min: 复用 59 的事务；诊断字段供 30 读取。
@@ -1126,7 +1126,7 @@
   Commit: `feat(reconcile): persist image pull failure with diagnostics`
   Recommended task executor category: deep-low。
 
-- [ ] 92. 当前 Worker 的有效接单回执启动运行时钟
+- [x] 92. 当前 Worker 的有效接单回执启动运行时钟
   Do: 在 16 就绪的同一 Pod 上，验证回执与当前 attempt、fence、Pod UID、Worker 进程及输入一致后，才提交 `starting→running`，从接单时刻计算运行截止时间。
   Red: `go test ./internal/reconcile -run '^TestRunClockStartsAtBoundWorkerReceipt$' -count=1` → `run deadline must start at the bound worker receipt, not pod readiness`
   Min: 复用 59 的状态/事件/审计事务与 76 的截止字段；重复同一回执不能重设运行截止或再发 `task_started`。
@@ -1136,7 +1136,7 @@
   Commit: `feat(reconcile): single start and run clock triggers`
   Recommended task executor category: deep-low。
 
-- [ ] 93. 执行回执恢复、超时清理与终态关闭
+- [x] 93. 执行回执恢复、超时清理与终态关闭
   Do: 同一进程内重放执行请求返回同一回执，进程丢失后续跑不得启动第二次执行。超时清理与 attempt 关闭由 176、177。
   Red: `go test ./internal/reconcile -run '^TestReceiptRecovery$' -count=1` → `a lost receipt must not start a second execution`
   Min: 复用 78 的认领与 74 的租约规则。
@@ -1146,7 +1146,7 @@
   Commit: `feat(reconcile): receipt recovery, stop-proof cleanup and closure`
   Recommended task executor category: deep-high。
 
-- [ ] 94. 中止语义：有/无取消两条路径
+- [x] 94. 中止语义：有/无取消两条路径
   Do: 经证实停止且不再续跑的 `aborted`：任务处于 `cancel_requested` 时收敛为 `cancelled`，否则从 `running` 收敛为 `failed`（reason `aborted`）；`willRetry` 与续跑不得判停止。
   Red: `go test ./internal/store -run '^TestAbortedNotSuccess$' -count=1` → `an aborted execution must never be success`
   Min: 复用 17 的证据聚合与 60 的仲裁。
@@ -1156,7 +1156,7 @@
   Commit: `feat(store): abort semantics with and without cancel`
   Recommended task executor category: deep-low。
 
-- [ ] 95. 交付判定：refs 不变 + 全部成功证据
+- [x] 95. 交付判定：refs 不变 + 全部成功证据
   Do: 交付决定要求全部成功证据且 refs 前后一致；refs 差异在仍可交付时产生 `failed_verification`；已终态时的迟到 refs 只走 60 的审计路径。
   Red: `go test ./internal/store -run '^TestDeliveryRequiresUnchangedRefs$' -count=1` → `changed refs must fail verification while still deliverable`
   Min: 复用 60 的仲裁与 26 的 webhook 触发点。
@@ -1166,7 +1166,7 @@
   Commit: `feat(store): delivery requires unchanged refs`
   Recommended task executor category: deep-low。
 
-- [ ] 96. 执行回执唯一会话（先注册后启动）
+- [x] 96. 执行回执唯一会话（先注册后启动）
   Do: 执行入口在启动 Senpi 之前登记唯一会话/回执；同进程同绑定同输入重放返回同一回执；不同进程或 UID 不得启动替代执行。
   Red: `go test ./internal/api -run '^TestExecuteReceiptBeforeLaunch$' -count=1` → `the receipt must be registered before the session starts`
   Min: 复用 93 的恢复语义。
@@ -1176,7 +1176,7 @@
   Commit: `feat(worker): register execution receipt before launch`
   Recommended task executor category: deep-high。
 
-- [ ] 97. 检出精确基线 + 内部取消端点
+- [x] 97. 检出精确基线 + 内部取消端点
   Do: Worker 按持久化 `baseCommit` 检出（失败则启动失败，不落到默认分支），凭证按仓库作用域投递；Worker 暴露绑定的内部取消端点。
   Red: `bun test test/worker-checkout.test.ts` → `checkout must fail when the baseline is missing`
   Min: 检出脚本 + 内部取消路由。
@@ -1186,7 +1186,7 @@
   Commit: `feat(worker): exact baseline checkout and bound cancel endpoint`
   Recommended task executor category: deep-low。
 
-- [ ] 98. 模型档位 + 有序步骤 + 独立检查
+- [x] 98. 模型档位 + 有序步骤 + 独立检查
   Do: 按批准模型档位经代理调用（夹具代理），按顺序执行步骤并强制工具白名单/资源/超时/停止策略；独立检查产生退出码与文件/行号证据。
   Red: `bun test test/worker-steps.test.ts` → `a tool outside the allowlist must be refused`
   Min: 步骤执行器 + 检查运行器。
@@ -1196,7 +1196,7 @@
   Commit: `feat(worker): ordered steps with allowlist and independent checks`
   Recommended task executor category: deep-low。
 
-- [ ] 99. 补丁/报告产出与真实执行回归
+- [x] 99. 补丁/报告产出与真实执行回归
   Do: 产出非空 `patch` 与结构化 `report`，不推送分支、自动合并；用真实鉴权 Worker 执行一条任务，证明 Go 依据证据落终态且 SSE 可回放。
   Red: `bun test test/worker-artifacts.test.ts` → `a successful run must produce a non-empty patch and report`
   Min: 复用 98 的执行与产出路径，产物先落本地目录；登记由 25 负责。
@@ -1206,7 +1206,7 @@
   Commit: `feat(worker): produce patch and structured report`
   Recommended task executor category: deep-low。
 
-- [ ] 100. 模板更新不漂移在飞任务
+- [x] 100. 模板更新不漂移在飞任务
   Do: 已绑定任务在模板发布新版本后仍使用原 `template_version`/`template_hash` 执行；新提交才使用新版本；对比断言在飞任务读到的模板等于提交时钉住的三元组。
   Red: `go test ./internal/api -run '^TestPinnedTemplateDoesNotDrift$' -count=1` → `an in-flight task must keep its pinned template version`
   Min: 派发与执行只读钉住的三元组，不读模板最新版。
@@ -1216,7 +1216,7 @@
   Commit: `test(api): pinned template immutability`
   Recommended task executor category: deep-low。
 
-- [ ] 101. 取消运行任务：先进入 cancel_requested
+- [x] 101. 取消运行任务：先进入 cancel_requested
   Do: 对 `running` 任务，命令 `type=cancel` 先转 `cancel_requested` 并下发内部取消命令；不得直接写 `cancelled`。对 `starting` 发起取消的 409 由 23 负责；禁新 attempt 由 191 负责，禁成功判定由 190 负责。
   Red: `go test ./internal/api -run '^TestCancelRunningRequestsThenWaits$' -count=1` → `a running task must enter cancel_requested, not cancelled`
   Min: 复用 162 的命令边与 16、42 的内部取消入口 `POST /internal/attempts/{id}/cancel`；停止证明由 102 消费。
@@ -1226,7 +1226,7 @@
   Commit: `feat(api): request cancellation instead of forcing it`
   Recommended task executor category: deep-low。
 
-- [ ] 102. 停止证明后收敛为 cancelled
+- [x] 102. 停止证明后收敛为 cancelled
   Do: `cancel_requested` 只有确认停止后才转为 `cancelled`（`terminal_reason=cancelled`、发恰一条 `task_cancelled`、把该 attempt 记为 `aborted` 并发恰一条 `attempt_aborted`、释放租约）；未获原 UID 停止证据时保持 `cancel_requested` 并继续占用租约。
   Red: `go test ./internal/api -run '^TestCancelConvergesOnUidGoneWithoutAbortObserved$' -count=1` → `a vanished original uid without an aborted observation must still converge to cancelled and release the lease`
   Min: 复用 94 的中止语义与 74 的租约规则；停止证明只认原 UID 已停止。
@@ -1236,7 +1236,7 @@
   Commit: `feat(api): converge cancellation on stop proof`
   Recommended task executor category: deep-low。
 
-- [ ] 103. 重复取消幂等
+- [x] 103. 重复取消幂等
   Do: 任务处于 `cancel_requested` 时用新 `commandId` 再次取消：返回 200 并带当前状态，不第二次下发内部取消，也不写第二条带迁移标记的 `progress_note`。
   Red: `go test ./internal/api -run '^TestRepeatedCancelWhileRequestedIsNoop$' -count=1` → `a second cancel while cancel_requested must not dispatch or add a transition event`
   Min: 复用 60 的仲裁前置判断。
@@ -1246,7 +1246,7 @@
   Commit: `feat(api): ignore a repeated cancel while requested`
   Recommended task executor category: deep-low。
 
-- [ ] 104. 命令未确认转 unknown
+- [x] 104. 命令未确认转 unknown
   Do: `applied` 状态的命令超过「`updated_at` + `commandConfirmWindow`」仍未被确认时转 `unknown` 并进入对账，追加恰一条 `command_unknown`，不盲目重发、不再重投，回执可由读接口取回。被拒分支只归 179。
   Red: `go test ./internal/api -run '^TestCommandUnconfirmedBecomesUnknown$' -count=1` → `an unconfirmed command must reconcile to unknown rather than expire`
   Min: 复用 24 的命令记录与 162 的五条边表。
@@ -1256,7 +1256,7 @@
   Commit: `feat(api): reconcile unconfirmed commands to unknown`
   Recommended task executor category: deep-low。
 
-- [ ] 105. 对象存储写入与摘要校验
+- [x] 105. 对象存储写入与摘要校验
   Do: 上传时把 SHA-256 作为对象校验和与元数据一并写入私有对象 `taskId/attemptId/{kind}`，回读校验字节数与摘要后，事务内登记索引与 `artifact_ready` 事件；`kind` 仅 `patch` / `report`。成功一次上传恰产生 1 条索引与 1 条事件且摘要相等；HEAD 能读回该 SHA-256，供 184 在签发前比对。
   Red: `go test ./internal/api -run '^TestArtifactRegisterAfterVerifiedUpload$' -count=1` → `a verified upload must leave exactly one index row and one artifact_ready event`
   Min: 在存储边界确认上传结果，数据库只存对象键、字节数和摘要；索引与事件使用同一数据库事务，不假设对象存储能参与该事务。
@@ -1266,7 +1266,7 @@
   Commit: `feat(api): content-addressed artifact storage`
   Recommended task executor category: deep-low。
 
-- [ ] 106. 报告结构 v1 校验
+- [x] 106. 报告结构 v1 校验
   Do: 结构化报告按 v1 结构校验（`summary`、`filesChanged`、`checks`、`risks`、`nextSteps`），缺字段或类型错误拒绝登记并返回 422；合法报告可被详情读取。
   Red: `go test ./internal/api -run '^TestReportSchemaV1$' -count=1` → `a report missing checks must be rejected`
   Min: 结构定义 + 校验器；错误带字段路径。
@@ -1276,7 +1276,7 @@
   Commit: `feat(api): validate report structure v1`
   Recommended task executor category: deep-low。
 
-- [ ] 107. 对获准成员签发限时的私有产物链接
+- [x] 107. 对获准成员签发限时的私有产物链接
   Do: `GET /api/v1/artifacts/{artifactId}/download` 校验所属项目成员身份与可用索引后，返回 presigned URL 与到期时间。控制面不代理文件字节；不记录完整签名 URL。非成员 403 无链接；授权域内未知 ID 404；有过期标记的索引 410 `artifact_expired`。对象与索引的一致性由 184 在签发前复核。
   Red: `go test ./internal/api -run '^TestArtifactDownloadIssuesScopedExpiringLink$' -count=1` → `authorized response must contain an expiring private URL rather than artifact bytes`
   Min: 复用 105 的私有对象键与索引，通过受控签发器授权单对象 GET；控制面签发响应不处理 `Range`；对象复核与 TTL 上限分别由 184、185 实现。
@@ -1286,7 +1286,7 @@
   Commit: `feat(api): issue scoped expiring artifact URLs`
   Recommended task executor category: deep-low。
 
-- [ ] 108. 回调目标白名单与签名投递
+- [x] 108. 回调目标白名单与签名投递
   Do: 只投递到项目配置且已加白名单的 `callbackUrl`；请求带 HMAC 签名与时间戳，目标拒绝时按有界退避重试且不阻塞终态事务。
   Red: `go test ./internal/api -run '^TestCallbackAllowlistAndSigning$' -count=1` → `a non-allowlisted callback host must not be called`
   Min: 出站投递器 + 签名；失败只记审计。
@@ -1296,7 +1296,7 @@
   Commit: `feat(api): allowlisted signed callbacks`
   Recommended task executor category: deep-low。
 
-- [ ] 109. 终态回调内容取自提交态
+- [x] 109. 终态回调内容取自提交态
   Do: 回调内容只从已提交的终态行与事件游标构造（不读内存），重放同一终态得到同一载荷；`willRetry`、`aborted`、取消各自映射到正确终态与原因。
   Red: `go test ./internal/api -run '^TestCallbackPayloadFromCommittedState$' -count=1` → `the callback payload must come from the committed terminal row`
   Min: 复用 26/94 的终态原因映射。
@@ -1306,7 +1306,7 @@
   Commit: `feat(api): terminal callbacks from committed state`
   Recommended task executor category: deep-low。
 
-- [ ] 110. M2 回归：门槛 2 断线续传
+- [x] 110. M2 回归：门槛 2 断线续传
   Do: 客户端在游标 k 断线后重连，断言 `[k+1..n]` 无重无漏、心跳不占游标、`Last-Event-ID` 排他。
   Red: `go test ./internal/gates -run '^TestGate2ReconnectNoLoss$' -count=1` → `reconnect must deliver each cursor exactly once`
   Min: 复用 7/18/61 的实现。
@@ -1316,7 +1316,7 @@
   Commit: `test(gates): gate 2 reconnect without loss`
   Recommended task executor category: unspecified-high。
 
-- [ ] 111. M2 回归：重启中断后继续
+- [x] 111. M2 回归：重启中断后继续
   Do: 控制面重启而 Worker 仍在：断言接管原 attempt，不新建 attempt、不改 fence、不改 Pod UID、不改执行回执，执行计数保持 1；SSE 可回放断点前后事件。
   Red: `go test ./internal/gates -run '^TestM2RestartAdoptsLiveWorker$' -count=1` → `a restart must adopt the original attempt, fence and pod uid`
   Min: 复用 87/93/64。
@@ -1326,7 +1326,7 @@
   Commit: `test(gates): M2 restart adopts the live worker`
   Recommended task executor category: unspecified-high。
 
-- [ ] 112. M2 回归：容量不足与排队收敛
+- [x] 112. M2 回归：容量不足与排队收敛
   Do: 集群容量置零后提交，断言任务排队而非失败、原因 `cluster_capacity`、容量恢复后自动准入且只一个 attempt；排队超时后收敛为 `failed` 且不建 Pod。
   Red: `go test ./internal/gates -run '^TestM2CapacityQueue$' -count=1` → `zero capacity must queue, not fail`
   Min: 复用 10/75/90。
@@ -1336,7 +1336,7 @@
   Commit: `test(gates): M2 capacity queueing`
   Recommended task executor category: unspecified-high。
 
-- [ ] 113. M2 回归：幂等重投与观测重放
+- [x] 113. M2 回归：幂等重投与观测重放
   Do: 同提交键重投 3 次 + 同 `deliveryId` 观测重投 3 次，断言一个任务、一个 attempt、事件无重复游标，SSE 全量可回放。
   Red: `go test ./internal/gates -run '^TestM2IdempotentReplay$' -count=1` → `replayed submissions and observations must not duplicate events`
   Min: 复用 21/68/83/84/85。
@@ -1346,7 +1346,7 @@
   Commit: `test(gates): M2 idempotent replay`
   Recommended task executor category: unspecified-high。
 
-- [ ] 114. M2 判定与证据汇总
+- [x] 114. M2 判定与证据汇总
   Do: 单条命令跑门槛 1/2/3/4 与模板钉住、请求收紧、15 表平价，输出 `m2.json`（`name/ok/evidence/taskId`）；任一失败阻止 M3 波并指出任务号。
   Red: `go test ./internal/gates -run '^TestM2Exit$' -count=1` → 未实现时 `m2.json not produced`
   Min: 复用 82 的聚合器。
@@ -1356,7 +1356,7 @@
   Commit: `test(gates): M2 exit verdict`
   Recommended task executor category: unspecified-high。
 
-- [ ] 115. 跨项目拒绝矩阵
+- [x] 115. 跨项目拒绝矩阵
   Do: 对 M0 §2 签收路由常量中在第 5 波及以前已有主管单元的 24 条业务路由（不含第 6 波由 38 主管的 `/metrics/north-star`）逐条使用签收的身份及作用域：无授权主体请求项目资源为 403 `forbidden`，响应不含资源且有拒绝审计；`GET /projects` 按可见性过滤。两条签收例外按 29、30 验收，不得把“不是成员”当作全局拒绝条件：`GET /api/v1/audit` 的获准非成员身份可读其授权域，`GET /api/v1/tasks/{taskId}/diagnostics` 的获准 SRE 可读其授权域。north-star 的拒绝用例归 141。
   Red: `go test ./internal/api -run '^TestCrossProjectDenialMatrix$' -count=1` → `the denial matrix must list every registered project-scoped route exactly once`
   Min: 表驱动 + 路由清单常量；复用 28 的授权层。
@@ -1366,7 +1366,7 @@
   Commit: `test(api): cross-project denial matrix`
   Recommended task executor category: unspecified-high。
 
-- [ ] 116. 成员变更审计与最后一次 owner 保护
+- [x] 116. 成员变更审计与最后一次 owner 保护
   Do: 成员增删改必须写审计（actor、target、role、from/to）；移除最后一名 `owner` 返回 409 `state_conflict`（M0 §6：移除最后负责人用 `state_conflict`）；删除自己需二次确认参数。
   Red: `go test ./internal/api -run '^TestLastOwnerProtected$' -count=1` → `removing the last owner must return 409`
   Min: 复用 59 的事务写审计。
@@ -1376,7 +1376,7 @@
   Commit: `feat(api): protect the last owner and audit membership`
   Recommended task executor category: deep-low。
 
-- [ ] 117. 审计覆盖面矩阵
+- [x] 117. 审计覆盖面矩阵
   Do: 遍历 M0 §2 的业务写路由（包括成员变更、任务取消和审阅），用获准身份在 `GET /api/v1/audit` 验证每个成功写操作和越权拒绝都在 60 秒内可检索；核对操作者、任务或资源、动作、时间与关联命令/游标（适用时）。只读平台设置不作为写路由。
   Red: `go test ./internal/api -run '^TestAuditCoverageMatrix$' -count=1` → `every mutating route must write one audit row`
   Min: 复用 29 的查询与 115 的路由清单。
@@ -1386,7 +1386,7 @@
   Commit: `test(api): audit coverage matrix`
   Recommended task executor category: unspecified-high。
 
-- [ ] 118. 诊断不含凭证与原始日志
+- [x] 118. 诊断不含凭证与原始日志
   Do: 诊断响应字段白名单校验：不得出现 token、私钥、环境变量值、完整工具参数；超长错误按 4KB 截断并标注。
   Red: `go test ./internal/api -run '^TestDiagnosticsNoSecrets$' -count=1` → `diagnostics must not contain credential material`
   Min: 复用 19 的脱敏规则与 30 的响应构造。
@@ -1396,7 +1396,7 @@
   Commit: `test(api): diagnostics field allowlist`
   Recommended task executor category: deep-low。
 
-- [ ] 119. 取消与超时的诊断一致性
+- [x] 119. 取消与超时的诊断一致性
   Do: 诊断段与终态/原因一致：`cancel_requested` 显示「等待停止证明」，`queue_timeout` 的排队段结束于截止时间，超时清理段以停止证明时间收尾。
   Red: `go test ./internal/api -run '^TestDiagnosticsMatchTerminalReason$' -count=1` → `a queue-timeout task must end its queue segment at the deadline`
   Min: 复用 30 的构造与 75/76 的时间戳。
@@ -1406,7 +1406,7 @@
   Commit: `test(api): diagnostics agree with terminal reason`
   Recommended task executor category: deep-low。
 
-- [ ] 120. 驳回后重提：新键 + `retriesReviewId` 关联新任务
+- [x] 120. 驳回后重提：新键 + `retriesReviewId` 关联新任务
   Do: 获准提交者可用新幂等键与同项目 `retriesReviewId` 创建关联新任务（M0 §4：不自动重排、不改写原终态）；新任务写入 `tasks.retries_review_id`、沿用服务端存档的驳回原因作为输入；跨项目或已接受/非驳回的审阅 ID 返回 422 `invalid_request`；原任务的 ID、终态与审阅记录保持不变。
   Red: `go test ./internal/api -run '^TestRejectedReviewSpawnsLinkedTask$' -count=1` → `a linked retry must keep the original task id and terminal state`
   Min: 复用 9 的受理事务（新任务走同一条提交路径，不另开派发分支）。
@@ -1416,7 +1416,7 @@
   Commit: `feat(api): linked retry task from a rejected review`
   Recommended task executor category: deep-high。
 
-- [ ] 121. 审阅可见性：能力信息与驳回原因可达
+- [x] 121. 审阅可见性：能力信息与驳回原因可达
   Do: `GET /api/v1/tasks/{taskId}` 只向本项目成员返回审阅记录与驳回原因。其他项目的 `reviewer` 对此任务无读取权；本项目 `submitter` 可读原因并用 120 关联重提，但没有 `reviewer` 角色不能提交审阅。
   Red: `go test ./internal/api -run '^TestReviewVisibility$' -count=1` → `a project member must read the rejection reason but not submit a review`
   Min: 复用 9/71 的只读响应与 28 的授权。
@@ -1426,7 +1426,7 @@
   Commit: `feat(api): review capability and rejection visibility`
   Recommended task executor category: deep-low。
 
-- [ ] 122. 页面：任务列表与状态筛选
+- [x] 122. 页面：任务列表与状态筛选
   Do: 任务列表页支持状态/分类/时间筛选、分页、排队原因与位置列；筛选状态写入 URL 查询串并可在刷新后复原。
   Red: `bun test console/src/pages/tasks.test.tsx` → `TaskListPage must sync filters to the URL`
   Min: 复用 33 的页面骨架与 71 的查询参数。
@@ -1436,7 +1436,7 @@
   Commit: `feat(console): task list with URL-synced filters`
   Recommended task executor category: visual-engineering。
 
-- [ ] 123. 页面：项目概览→任务列表的钻取与诊断入口
+- [x] 123. 页面：项目概览→任务列表的钻取与诊断入口
   Do: 从项目概览进入任务列表再进入任务详情，面包屑与返回路径保持筛选上下文；诊断入口只在有 attempt 时可用。
   Red: `bun test console/src/pages/navigation.test.tsx` → `drill-down must preserve the active filters`
   Min: 路由与查询串透传；复用 30 的诊断接口。
@@ -1446,7 +1446,7 @@
   Commit: `feat(console): filter-preserving drill-down`
   Recommended task executor category: visual-engineering。
 
-- [ ] 124. 页面：任务详情状态条
+- [x] 124. 页面：任务详情状态条
   Do: 状态条按终态/非终态分组显示当前状态与 `terminal_reason`，三截止时间展示剩余或「已过期」，`cancel_requested` 显示等待停止证明。
   Red: `bun test console/src/pages/task-status.test.tsx` → `the status bar must show terminal_reason for terminal tasks`
   Min: 复用 71 的详情响应。
@@ -1456,7 +1456,7 @@
   Commit: `feat(console): task status bar`
   Recommended task executor category: visual-engineering。
 
-- [ ] 125. 页面：任务时间线与事件流
+- [x] 125. 页面：任务时间线与事件流
   Do: 时间线按游标序渲染事件、支持断线续传后的合并去重、`source_gap`/`retention_reset` 显示为分隔条而非错误。
   Red: `bun test console/src/pages/task-timeline.test.tsx` → `the timeline must dedupe events after reconnect`
   Min: 复用 36 的客户端与 64 的回放。
@@ -1466,7 +1466,7 @@
   Commit: `feat(console): task timeline with gap markers`
   Recommended task executor category: visual-engineering。
 
-- [ ] 126. 页面：四段耗时可视化
+- [x] 126. 页面：四段耗时可视化
   Do: 详情页展示四段耗时条形图与最近失败原因；缺失段留空而非 0；超长原因截断并可展开。
   Red: `bun test console/src/pages/task-diagnostics.test.tsx` → `a missing segment must render as empty, not zero`
   Min: 复用 30/118 的诊断响应。
@@ -1476,7 +1476,7 @@
   Commit: `feat(console): four-segment diagnostics chart`
   Recommended task executor category: visual-engineering。
 
-- [ ] 127. 页面：审阅中心（交付接受/驳回）
+- [x] 127. 页面：审阅中心（交付接受/驳回）
   Do: 审阅中心列出本项目 `succeeded` 任务，`reviewer` 可接受或驳回（驳回必填原因，危险操作二次确认），提交后行内更新；非 `reviewer` 按钮禁用并给出原因；已接受任务显示不可重复接受。
   Red: `bun test console/src/pages/review-center.test.tsx` → `rejecting must require a reason`
   Min: 复用 31 的接口与 28 的 `reviewer` 角色。
@@ -1486,7 +1486,7 @@
   Commit: `feat(console): review center`
   Recommended task executor category: visual-engineering。
 
-- [ ] 128. 页面：从只读平台设置检索已授权的审计记录
+- [x] 128. 页面：从只读平台设置检索已授权的审计记录
   Do: 平台管理员进入设置页，`GET /api/v1/platform/settings` 只读集群、档位和策略摘要；审计检索调用 29 的 `GET /api/v1/audit`，把项目等筛选条件放在查询串，不拼成项目路由，不提供全局设置写操作。负责人或合规身份的审计读取权不赋予设置页的管理员权限。
   Red: `bun test console/src/pages/platform-settings.test.tsx` → `an audit search must request GET /api/v1/audit with the selected project filter`
   Min: 同源请求层读取两个签收端点；只呈现后端返回的授权结果。
@@ -1496,7 +1496,7 @@
   Commit: `feat(console): search scoped audit from read-only settings`
   Recommended task executor category: visual-engineering。
 
-- [ ] 129. 页面：产物与报告区
+- [x] 129. 页面：产物与报告区
   Do: 任务详情调用 `GET /api/v1/tasks/{taskId}/artifacts` 展示索引；用户点击后向控制面的 `GET /api/v1/artifacts/{artifactId}/download` 申请限时链接，再从签名 URL 取件，不向对象存储转发用户的控制面 JWT。无权取得链接时不发起对象 GET。
   Red: `bun test console/src/pages/artifacts.test.tsx` → `the artifact panel must render sha256 and size`
   Min: 复用 25/107 的接口与 106 的报告结构。
@@ -1506,7 +1506,7 @@
   Commit: `feat(console): artifacts and report panel`
   Recommended task executor category: visual-engineering。
 
-- [ ] 130. 页面：审阅与重启区的可访问性基线
+- [x] 130. 页面：审阅与重启区的可访问性基线
   Do: 审批中心、产物区与设置页通过键盘可达、焦点可见、标签关联、对比度达标；`prefers-reduced-motion` 下关闭动画。
   Red: `bun test console/src/pages/a11y.test.tsx` → `every interactive control must have an accessible name`
   Min: 复用 127/129/128 的组件，只改可访问性属性。
@@ -1516,7 +1516,7 @@
   Commit: `fix(console): accessibility baseline for admin surfaces`
   Recommended task executor category: visual-engineering。
 
-- [ ] 131. SSE 客户端：缺口与弱网
+- [x] 131. SSE 客户端：缺口与弱网
   Do: 收到 `source_gap`/`retention_reset` 时先清空并按 `through_cursor` 重建；弱网下指数退避（有上限）、离线时暂停并在恢复后追上；错误不吞、暴露给 UI。
   Red: `bun test console/src/lib/sse-gap.test.ts` → `a retention_reset must rebuild the timeline from through_cursor`
   Min: 复用 36 的解析器与 64 的回放语义。
@@ -1526,7 +1526,7 @@
   Commit: `feat(console): gap and weak-network handling`
   Recommended task executor category: deep-low。
 
-- [ ] 132. 登录签发短时 JWT 与刷新令牌
+- [x] 132. 登录签发短时 JWT 与刷新令牌
   Do: `POST /api/v1/auth/login` 校验密码后签发短时 access JWT（含 `sub`、`role`、`exp`、`jti`）与一次性 refresh 令牌；错误密码与未知邮箱返回同一 401 文案与同一耗时量级。
   Red: `go test ./internal/authz -run '^TestLoginIssuesShortLivedJWT$' -count=1` → `access token lifetime must be short-lived`
   Min: 签名器 + refresh 存储（哈希后存）。
@@ -1536,7 +1536,7 @@
   Commit: `feat(auth): login with short-lived JWT`
   Recommended task executor category: deep-high。
 
-- [ ] 133. 刷新轮换、登出吊销与 `me`
+- [x] 133. 刷新轮换、登出吊销与 `me`
   Do: `POST /api/v1/auth/refresh` 轮换 refresh，旧令牌立即失效、重放旧令牌返回 401。登出与 `me` 由 180、181。
   Red: `go test ./internal/authz -run '^TestRefreshRotation$' -count=1` → `a replayed refresh token must be rejected`
   Min: 复用 132 的存储与 29 的审计。
@@ -1546,7 +1546,7 @@
   Commit: `feat(auth): refresh rotation, logout and me`
   Recommended task executor category: deep-high。
 
-- [ ] 134. JWT 中间件：验签、过期与主体注入
+- [x] 134. JWT 中间件：验签、过期与主体注入
   Do: 中间件校验签名、`exp`、`nbf`、`aud`、`iss` 与允许的时钟偏移，注入 `actor`（userId/role）；所有公开路由默认要求认证，白名单只含 `login`/`refresh`/健康检查。
   Red: `go test ./internal/authz -run '^TestMiddlewareRejects$' -count=1` → `a tampered token must be rejected`
   Min: 路由包装器 + 白名单常量；默认拒绝。
@@ -1556,7 +1556,7 @@
   Commit: `feat(auth): verifying JWT middleware with default-deny`
   Recommended task executor category: deep-high。
 
-- [ ] 135. 认证失败审计与登录限流
+- [x] 135. 认证失败审计与登录限流
   Do: 登录失败写审计（不含明文密码与令牌）、同 IP+邮箱连续失败按指数退避限流（有上限）、成功登录清除计数；限流命中返回 429 且不泄露账号是否存在。
   Red: `go test ./internal/authz -run '^TestLoginRateLimit$' -count=1` → `repeated failures must be rate limited`
   Min: 复用 29 的审计与 134 的中间件。
@@ -1566,7 +1566,7 @@
   Commit: `feat(auth): login auditing and rate limiting`
   Recommended task executor category: deep-low。
 
-- [ ] 136. 401/403 语义与 `WWW-Authenticate`
+- [x] 136. 401/403 语义与 `WWW-Authenticate`
   Do: 未认证返回 401 带 `WWW-Authenticate: Bearer`，已认证但越权返回 403（不泄露资源存在性）；两条路径都不返回资源字段；错误码与 M0 §6 词表一致。
   Red: `go test ./internal/authz -run '^TestAuthErrorSemantics$' -count=1` → `401 responses must carry a WWW-Authenticate header`
   Min: 统一错误写出器，复用 134 中间件。
@@ -1576,7 +1576,7 @@
   Commit: `feat(auth): precise 401 and 403 semantics`
   Recommended task executor category: deep-low。
 
-- [ ] 137. 流式端点的浏览器鉴权与回退
+- [x] 137. 流式端点的浏览器鉴权与回退
   Do: 4 条认证路由与流式端点用带 `Authorization` 的 `fetch` 完成端到端浏览器测试；无 `ReadableStream` 的浏览器回退到长轮询，语义与 SSE 一致（同样的游标与缺口处理）。
   Red: `bun test console/src/lib/stream-auth.test.ts` → `the stream must be opened with an Authorization header`
   Min: 复用 36/131 的客户端与 7 的语义。
@@ -1586,7 +1586,7 @@
   Commit: `feat(console): authenticated streaming with fallback`
   Recommended task executor category: deep-low。
 
-- [ ] 138. M4 演练：容量不足下的排队与恢复
+- [x] 138. M4 演练：容量不足下的排队与恢复
   Do: 为 37 的同一批任务提供容量场景：阻住调度，验证 API 可见 `cluster_capacity`；恢复容量后按原 Pod UID 推进。独立测试可运行场景驱动，M4 只对选中的任务执行注入。
   Red: `bash scripts/drill-capacity.sh` → `drill-capacity: tasks must queue, not fail`
   Min: 复用 112 的夹具与 37 的基线。
@@ -1596,7 +1596,7 @@
   Commit: `test(drill): capacity insufficiency drill`
   Recommended task executor category: unspecified-high。
 
-- [ ] 139. M4 演练：Pod 驱逐与收敛
+- [x] 139. M4 演练：Pod 驱逐与收敛
   Do: 运行中驱逐 Pod，验证任务在停止证明后收敛为 `failed`（reason `evicted`）、不重复执行、租约释放、诊断可读。
   Red: `bash scripts/drill-eviction.sh` → `drill-eviction: evicted pod must converge to failed/evicted`
   Min: 复用 93 的清理与 14 的孤儿处理。
@@ -1606,7 +1606,7 @@
   Commit: `test(drill): pod eviction convergence`
   Recommended task executor category: unspecified-high。
 
-- [ ] 140. M4 判定与演练报告
+- [x] 140. M4 判定与演练报告
   Do: 单条演练命令组合 37/138/139 的驱动，从同一次运行的 20 个任务生成 `m4.json`。记录实际镜像双摘要、容量和驱逐结果、真实指标响应、一次签名下载与哈希核对，以及 M1–M3 已产生的门槛证据；缺证据不生成通过报告。阈值判定归 142，不在此提前引用其结果。
   Red: `bash scripts/drill-all.sh` → 未实现时 `m4.json not produced`
   Min: 复用 114 的聚合器结构。
@@ -1616,7 +1616,7 @@
   Commit: `test(drill): M4 verdict`
   Recommended task executor category: unspecified-high。
 
-- [ ] 141. 护栏度量与 `/metrics` 访问控制
+- [x] 141. 护栏度量与 `/metrics` 访问控制
   Do: 在 38 的同一已签收端点返回 PRD 15.1 护栏 1–7（成功率、人工介入率、误报完成率、排队 p95、首次可用 p95、恢复演练通过率、跨项目拒绝率）、窗口和样本数；不增设 `/metrics`。平台管理员或获准只读运维可读，匿名 401、已认证越权 403；护栏 8 延期。
   Red: `go test ./internal/api -run '^TestGuardrailMetrics$' -count=1` → `anonymous metrics access must be rejected`
   Min: 复用 38 的聚合与 134 的中间件。
@@ -1626,7 +1626,7 @@
   Commit: `feat(api): guardrail metrics behind internal auth`
   Recommended task executor category: deep-low。
 
-- [ ] 142. 度量回归与基线阈值
+- [x] 142. 度量回归与基线阈值
   Do: 每次演练后自动比对基线阈值（失败率、队列 P95、四段耗时），超阈即失败并输出差值；阈值集中在单一配置文件中。
   Red: `go test ./internal/gates -run '^TestMetricThresholds$' -count=1` → `a regression beyond the baseline must fail the gate`
   Min: 复用 37/140 的基线与 141 的指标。
@@ -1636,7 +1636,7 @@
   Commit: `test(gates): metric threshold regression`
   Recommended task executor category: unspecified-low。
 
-- [ ] 143. 运维手册：回滚与容量
+- [x] 143. 运维手册：回滚与容量
   Do: 补回滚与容量章节：双镜像回滚顺序、迁移不可逆时的处置、容量水位与扩容步骤、演练结论引用；检查脚本同样覆盖新增章节。
   Red: `bash scripts/runbook-check.sh rollback` → `runbook-check: rollback section missing executable commands`
   Min: 复用 40 的检查脚本与 146 的回滚证据。
@@ -1646,7 +1646,7 @@
   Commit: `docs(ops): rollback and capacity runbook`
   Recommended task executor category: writing。
 
-- [ ] 144. 发布前检查清单与门禁（夹具验收）
+- [x] 144. 发布前检查清单与门禁（夹具验收）
   Do: 发布清单逐项对应 F1–F4 与 M0–M4 证据文件，缺证据即拒绝发布；本单元的验收只用**测试夹具**证明门禁逻辑：构造缺一份证据的夹具目录 → 拒绝；构造全部存在且判定为 PASS 的夹具目录 → 放行。真实证据的发布判定不在本单元，按 Final verification wave 的前置规定排在 F1–F4 全部 APPROVE 之后。
   Red: `go test ./internal/gates -run '^TestReleaseReadiness$' -count=1` → `a release without M3 evidence must be refused`
   Min: 复用 82/114/140 的判定输出；夹具目录建在测试临时目录，不读 `.omo/evidence`。
@@ -1656,7 +1656,7 @@
   Commit: `test(gates): release readiness gate`
   Recommended task executor category: unspecified-high。
 
-- [ ] 145. 滚动升级与回滚验证
+- [x] 145. 滚动升级与回滚验证
   Do: 在夹具集群滚动升级两镜像并验证零丢失（连接排空、任务不中断），再回滚到 15 的钉住镜像并验证旧回归仍通过。
   Red: `bash scripts/rollout-verify.sh` → `rollout-verify: rollback to the pinned image must pass the legacy regression`
   Min: 用 44 的候选双摘要、15 的已钉住旧版本与 80 的排空机制验证升级及回滚；146 在此之后复用部署夹具。回滚测试结束后恢复候选双摘要，不能让 37 在旧镜像上取样。
@@ -1666,7 +1666,7 @@
   Commit: `test(ops): rolling upgrade and pinned rollback`
   Recommended task executor category: unspecified-high。
 
-- [ ] 146. 版本偏斜兼容
+- [x] 146. 版本偏斜兼容
   Do: 旧 Worker 镜像 + 新控制面、新 Worker + 旧控制面两种组合下，观测与派发契约都不破（版本协商字段缺失时按旧语义处理，不静默丢观测）。
   Red: `bash scripts/skew-verify.sh` → `skew-verify: an old worker must not lose observations`
   Min: 复用 145 的部署夹具与 83 的接收器。
@@ -1676,7 +1676,7 @@
   Commit: `test(ops): version skew compatibility`
   Recommended task executor category: unspecified-high。
 
-- [ ] 147. 回滚触发条件与自动停点
+- [x] 147. 回滚触发条件与自动停点
   Do: 定义并实现回滚判定（错误率、迁移失败、演练阈值），命中即停止推进并保留现场（不自动回滚终态数据）；判定结果写入证据。
   Red: `bash scripts/rollback-gate.sh` → `rollback-gate: a failing migration must stop the rollout`
   Min: 复用 142 的阈值与 145 的脚本。
@@ -1686,7 +1686,7 @@
   Commit: `feat(ops): rollback gate with hard stop`
   Recommended task executor category: unspecified-high。
 
-- [ ] 148. 老化夹具：过期数据与回放
+- [x] 148. 老化夹具：过期数据与回放
   Do: 提供老化夹具（超保留期事件、有过期标记的产物索引、跨水位客户端），断言回放返回 `retention_reset` 后补保留的语义事件。获准成员为已过保留期的产物请求链接得到 410 `artifact_expired` 且无链接；不存在的 ID 才是 404。已签发 URL 的到期取件由 107 在对象端验证。
   Red: `go test ./internal/gates -run '^TestAgingFixture$' -count=1` → `an aged client below the watermark must receive retention_reset`
   Min: 复用 46 的清理与 107 的下载语义。
@@ -1696,7 +1696,7 @@
   Commit: `test(events): aging fixture`
   Recommended task executor category: unspecified-low。
 
-- [ ] 149. M2 回归：Worker 已丢失且无法确认时按签收规则失败
+- [x] 149. M2 回归：Worker 已丢失且无法确认时按签收规则失败
   Do: 控制面重启且原 Worker 无法确认（Pod 已消失或身份不可验证）：任务按 M0 签收规则失败，不得启动替代执行，执行计数不增加；失败原因与证据可读。
   Red: `go test ./internal/gates -run '^TestM2RestartWithLostWorkerFails$' -count=1` → `an unconfirmable execution must fail without a second execution`
   Min: 复用 93 的回执恢复与 14 的孤儿清理；不新增替代派发路径。
@@ -1706,7 +1706,7 @@
   Commit: `test(gates): M2 lost worker fails without re-execution`
   Recommended task executor category: unspecified-high。
 
-- [ ] 150. 平台管理员读取非敏感的设置摘要
+- [x] 150. 平台管理员读取非敏感的设置摘要
   Do: `GET /api/v1/platform/settings` 只返回集群标识、批准的资源档位和策略摘要。按可信部署身份识别平台管理员，不接受由项目角色推断的平台权限，不开放修改设置的路由。
   Red: `go test ./internal/api -run '^TestPlatformSettingsIsAdminReadOnly$' -count=1` → `authorized administrator must receive the read-only settings projection`
   Min: 通过已验证身份读部署配置的白名单字段，与 29 的审计检索权限分别判定。
@@ -1716,7 +1716,7 @@
   Commit: `feat(api): expose read-only settings to platform administrators`
   Recommended task executor category: deep-low。
 
-- [ ] 151. 五十写者游标仍连续
+- [x] 151. 五十写者游标仍连续
   Parent: 6
   Do: 用 50 条独立连接并发追加同一任务事件，提交的游标恰为 1..50 无空洞；夹具不得使用 `SetMaxOpenConns(1)`，否则竞争退化为串行。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/events -run '^TestCursorFiftyWriters$' -count=1` → `fifty concurrent appends must commit cursors 1..50 without gaps`
@@ -1727,7 +1727,7 @@
   Commit: `test(events): fifty writer cursor continuity`
   Recommended task executor category: deep-low。
 
-- [ ] 152. 项目详情仅成员可读
+- [x] 152. 项目详情仅成员可读
   Parent: 8
   Do: `GET /api/v1/projects/{projectId}` 只对项目成员返回配额、模板版本、成员与最近任务；非成员 403 且响应体不含项目字段。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/api -run '^TestProjectDetailMemberOnly$' -count=1` → `non-member must not read project detail`
@@ -1738,7 +1738,7 @@
   Commit: `test(api): project detail restricted to members`
   Recommended task executor category: deep-low。
 
-- [ ] 153. 仓库写锁排队原因
+- [x] 153. 仓库写锁排队原因
   Parent: 10
   Do: 并发写同一仓库时排队原因为 `repo_write_lock`，并带持有者 taskId；解除后才能准入。
   Red: `go test ./internal/admission -run '^TestQueueReasonByRepoLock$' -count=1` → `a repo already being written must queue with repo_write_lock and its holder`
@@ -1749,7 +1749,7 @@
   Commit: `test(admission): repo write lock queue reason`
   Recommended task executor category: deep-low。
 
-- [ ] 154. 孤儿清理不重写终态
+- [x] 154. 孤儿清理不重写终态
   Parent: 14
   Do: 清理孤儿 Pod 时已提交终态不被改写，孤儿 attempt 收敛为 `abandoned`/`lost` 并发对应事件。
   Red: `go test ./internal/reconcile -run '^TestOrphanCleanupNoTerminalRewrite$' -count=1` → `startup must not rewrite a committed terminal state`
@@ -1760,7 +1760,7 @@
   Commit: `test(reconcile): orphan cleanup never rewrites a terminal state`
   Recommended task executor category: deep-low。
 
-- [ ] 155. 安全参数覆盖被拒
+- [x] 155. 安全参数覆盖被拒
   Parent: 20
   Do: 覆盖 `WORKER_API_TOKEN` 等安全参数返回 422 `invalid_security_override`，不写任务、不建 Pod。
   Red: `go test ./internal/api -run '^TestSecurityOverride$' -count=1` → `overriding a security parameter must return invalid_security_override`
@@ -1771,7 +1771,7 @@
   Commit: `test(api): security overrides rejected`
   Recommended task executor category: deep-low。
 
-- [ ] 156. 回调白名单外被拒
+- [x] 156. 回调白名单外被拒
   Parent: 20
   Do: `callbackUrl` 不在项目白名单返回 422 且不写任务；合法请求持久化回调目标标识而非完整地址。
   Red: `go test ./internal/api -run '^TestCallbackAllowlist$' -count=1` → `a callback url outside the project allowlist must be rejected`
@@ -1782,7 +1782,7 @@
   Commit: `test(api): callback allowlist enforced`
   Recommended task executor category: deep-low。
 
-- [ ] 157. attempts 分页语义
+- [x] 157. attempts 分页语义
   Parent: 30
   Do: `GET /api/v1/tasks/{taskId}/attempts` 按 `after` 排他、`limit` 1–500、默认 100 分页，越界 422 `invalid_request`。
   Red: `go test ./internal/api -run '^TestAttemptsPagination$' -count=1` → `an out-of-range limit must be rejected`
@@ -1793,7 +1793,7 @@
   Commit: `feat(api): attempt pagination`
   Recommended task executor category: deep-low。
 
-- [ ] 158. events 分页无缺口
+- [x] 158. events 分页无缺口
   Parent: 30
   Do: `GET /api/v1/tasks/{taskId}/events` 按游标分页，跨页拼接无重复无缺口。
   Red: `go test ./internal/api -run '^TestEventsPagination$' -count=1` → `paging events by cursor must not skip or duplicate a seq`
@@ -1804,7 +1804,7 @@
   Commit: `feat(api): event pagination by cursor`
   Recommended task executor category: deep-low。
 
-- [ ] 159. 镜像拉取失败归启动段
+- [x] 159. 镜像拉取失败归启动段
   Parent: 30
   Do: 镜像拉取失败的任务按 91 唯一的触发集合（`ErrImagePull`/`InvalidImageName`，`ImagePullBackOff` 属拉取中不得判失败）从 `queued` 直接进入 `failed_start`（`image_pull_failed`），从未进入 `starting`；诊断把失败归到启动段并读取 91 持久化的 `image`、`container` 与脱敏 `reason`，该段耗时为 null（因为从未启动），不得写成 0。
   Red: `go test ./internal/api -run '^TestImagePullFailureIsStartupSegment$' -count=1` → `an image pull failure must be attributed to the startup segment with image name, reason and a null duration`
@@ -1815,7 +1815,7 @@
   Commit: `feat(api): classify image pull failures as startup segment`
   Recommended task executor category: deep-low。
 
-- [ ] 160. 每任务至多一次接受
+- [x] 160. 每任务至多一次接受
   Parent: 48
   Do: `task_reviews` 唯一键为 `UNIQUE (task_id, decision) WHERE decision = 'accepted'`，同一任务两次接受被拒。
   Red: `TEST_DATABASE_URL=sqlite:./.tmp/t.db go test ./internal/testdb -run '^TestSingleAcceptedReviewPerTask$' -count=1` → `a task must not be accepted twice`
@@ -1837,7 +1837,7 @@
   Commit: `test(testdb): direct client writes denied`
   Recommended task executor category: deep-low。
 
-- [ ] 162. 登记签收的五条命令边
+- [x] 162. 登记签收的五条命令边
   Parent: 57
   Do: 在 57 的边表机制上登记签收的五条边（`recorded→accepted`、`accepted→applied`、`applied→completed`、`applied→unknown`、`accepted→rejected`），五条边逐条可推进，表外边仍被拒。
   Red: `go test ./internal/store -run '^TestCommandEdgeAccepted$' -count=1` → `applied→unknown must be accepted once the signed edges are registered`
@@ -1848,7 +1848,7 @@
   Commit: `feat(store): register the signed command edges`
   Recommended task executor category: deep-low。
 
-- [ ] 163. 保留期重置回放
+- [x] 163. 保留期重置回放
   Parent: 64
   Do: 客户端游标低于保留水位时先收到 `retention_reset`（带 `through_cursor`），再补保留的语义事件。
   Red: `go test ./internal/sse -run '^TestRetentionResetReplay$' -count=1` → `a client below the watermark must receive retention_reset first`
@@ -1859,7 +1859,7 @@
   Commit: `test(sse): retention reset replay`
   Recommended task executor category: deep-low。
 
-- [ ] 164. 项目配额上限
+- [x] 164. 项目配额上限
   Parent: 65
   Do: 活动项目数达到配额上限（2）时第三个创建被拒 422，且不写项目、成员或审计。
   Red: `go test ./internal/api -run '^TestProjectLimit$' -count=1` → `creating a third active project must be rejected`
@@ -1870,7 +1870,7 @@
   Commit: `test(api): project quota limit`
   Recommended task executor category: deep-low。
 
-- [ ] 165. 模板映射读写
+- [x] 165. 模板映射读写
   Parent: 67
   Do: `GET`/`POST /api/v1/projects/{projectId}/templates` 读写模板映射，`POST` 幂等且只接受已校验 v3 模板引用，未校验引用 422。
   Red: `go test ./internal/api -run '^TestTemplateMapping$' -count=1` → `an unvalidated template reference must be rejected`
@@ -1881,7 +1881,7 @@
   Commit: `feat(api): template mapping read-write`
   Recommended task executor category: deep-low。
 
-- [ ] 166. 幂等键内容冲突
+- [x] 166. 幂等键内容冲突
   Parent: 68
   Do: 同键不同内容返回 409 `idempotency_conflict`，且不创建第二个任务。
   Red: `go test ./internal/api -run '^TestIdempotencyConflict$' -count=1` → `a replayed key with a different fingerprint must return idempotency_conflict`
@@ -1892,7 +1892,7 @@
   Commit: `test(api): idempotency conflict`
   Recommended task executor category: deep-low。
 
-- [ ] 167. 缺幂等键
+- [x] 167. 缺幂等键
   Parent: 68
   Do: 缺 `Idempotency-Key` 返回 400 `missing_idempotency_key`，不创建任务。
   Red: `go test ./internal/api -run '^TestMissingIdempotencyKey$' -count=1` → `a submission without an idempotency key must return missing_idempotency_key`
@@ -1903,7 +1903,7 @@
   Commit: `test(api): missing idempotency key`
   Recommended task executor category: deep-low。
 
-- [ ] 168. 基线提交解析
+- [x] 168. 基线提交解析
   Parent: 69
   Do: `baseCommit` 解析失败返回 422 `invalid_base_commit` 且不创建任务；成功时持久化解析后的基线。
   Red: `go test ./internal/api -run '^TestBaseCommitResolve$' -count=1` → `an unresolvable baseCommit must be rejected`
@@ -1914,7 +1914,7 @@
   Commit: `test(api): baseCommit resolution`
   Recommended task executor category: deep-low。
 
-- [ ] 169. 任务详情字段完整
+- [x] 169. 任务详情字段完整
   Parent: 71
   Do: `GET /api/v1/tasks/{taskId}` 返回三条截止时间或 null、排队原因与位置、模板版本，缺字段用 null 不用零值。
   Red: `go test ./internal/api -run '^TestTaskDetail$' -count=1` → `an unset deadline must serialize as null rather than zero`
@@ -1925,7 +1925,7 @@
   Commit: `test(api): task detail fields`
   Recommended task executor category: deep-low。
 
-- [ ] 170. 运行超时保留 active attempt
+- [x] 170. 运行超时保留 active attempt
   Parent: 76
   Do: 运行截止到点后任务落 `failed`（`execution_timeout`），`active` attempt 保留到 `active→aborted` 才收敛。
   Red: `go test ./internal/admission -run '^TestRunTimeoutKeepsActive$' -count=1` → `run timeout must keep the active attempt until abort proof`
@@ -1936,7 +1936,7 @@
   Commit: `test(admission): run timeout keeps the attempt`
   Recommended task executor category: deep-low。
 
-- [ ] 171. 迟到 Pod 清理
+- [x] 171. 迟到 Pod 清理
   Parent: 78
   Do: 已撤销或迟到出现的 Pod 至多被认领一次并清理，不执行、不新建 attempt。
   Red: `go test ./internal/dispatch -run '^TestLateCreateCleanup$' -count=1` → `a late pod must be claimed once and cleaned without execution`
@@ -1947,7 +1947,7 @@
   Commit: `test(dispatch): late pod cleanup`
   Recommended task executor category: deep-low。
 
-- [ ] 172. 门槛 2 断线续传驱动
+- [x] 172. 门槛 2 断线续传驱动
   Parent: 81
   Do: `controlplane/internal/gates` 的门槛 2 驱动：客户端断线后用 `lastEventId` 续传，无重无漏，可单独运行并留证据。
   Red: `go test ./internal/gates -run '^TestGate2$' -count=1` → `gate driver TestGate2 not implemented`
@@ -1958,7 +1958,7 @@
   Commit: `test(gates): gate 2 resume driver`
   Recommended task executor category: deep-low。
 
-- [ ] 173. 门槛 5 隔离与凭证边界
+- [x] 173. 门槛 5 隔离与凭证边界
   Parent: 81
   Do: 门槛 5 驱动：Pod 内拿不到控制面凭证、跨项目不可见，可单独运行并留证据。
   Red: `go test ./internal/gates -run '^TestGate5$' -count=1` → `gate driver TestGate5 not implemented`
@@ -1969,7 +1969,7 @@
   Commit: `test(gates): gate 5 isolation driver`
   Recommended task executor category: deep-low。
 
-- [ ] 174. 上游断点边界
+- [x] 174. 上游断点边界
   Parent: 85
   Do: 上游断点持久化为 `source_gap`，边界可以是已知区间或 null，两者都能回放。
   Red: `go test ./internal/api -run '^TestSourceGapBounds$' -count=1` → `a source gap with an unknown bound must still be replayable`
@@ -1980,7 +1980,7 @@
   Commit: `test(api): source gap bounds`
   Recommended task executor category: deep-low。
 
-- [ ] 175. 镜像等待保持排队
+- [x] 175. 镜像等待保持排队
   Parent: 90
   Do: 镜像仍在拉取时任务保持 `queued` 且原因为 `image_pending`，不是终态，原因解除后清零并记一次原因变化事件。
   Red: `go test ./internal/reconcile -run '^TestImagePendingReason$' -count=1` → `an in-progress pull must stay queued with image_pending`
@@ -1991,7 +1991,7 @@
   Commit: `test(reconcile): image pending keeps queueing`
   Recommended task executor category: deep-low。
 
-- [ ] 176. 超时清理需停止证明
+- [x] 176. 超时清理需停止证明
   Parent: 93
   Do: 超时或已撤销的 Pod 以 UID 为前置清理，取得停止证据后才释放租约。
   Red: `go test ./internal/reconcile -run '^TestTimeoutCleanupStopProof$' -count=1` → `an unconfirmed pod must not release its lease`
@@ -2002,7 +2002,7 @@
   Commit: `test(reconcile): cleanup requires stop proof`
   Recommended task executor category: deep-low。
 
-- [ ] 177. 终态关闭 attempt
+- [x] 177. 终态关闭 attempt
   Parent: 93
   Do: 任务落终态后对应 attempt 关闭，不再接受新回执。
   Red: `go test ./internal/reconcile -run '^TestAttemptClosure$' -count=1` → `a closed attempt must reject new receipts`
@@ -2013,7 +2013,7 @@
   Commit: `test(reconcile): attempt closure`
   Recommended task executor category: deep-low。
 
-- [ ] 178. 终态任务取消返回原状态
+- [x] 178. 终态任务取消返回原状态
   Parent: 103
   Do: 对任一已终态任务（包括 `cancelled`）用新 `commandId` 发起取消：只返回原终态与 `terminal_reason`，不产生新动作、不写新事件、不改写原因。
   Red: `go test ./internal/api -run '^TestCancelTerminalReturnsOriginalState$' -count=1` → `cancelling a terminal task must return its original state and start no action`
@@ -2024,7 +2024,7 @@
   Commit: `feat(api): return the original state when cancelling a terminal task`
   Recommended task executor category: deep-low。
 
-- [ ] 179. 记录 Worker 拒绝回执
+- [x] 179. 记录 Worker 拒绝回执
   Parent: 104
   Do: Worker 明确拒绝命令时走 `accepted→rejected` 并带原因，追加恰一条 `command_rejected`，回执可读且不再重投。
   Red: `go test ./internal/api -run '^TestCommandRejected$' -count=1` → `a rejected command must carry its reason and never be redelivered`
@@ -2035,7 +2035,7 @@
   Commit: `feat(api): record the worker rejection receipt`
   Recommended task executor category: deep-low。
 
-- [ ] 180. 登出吊销当前 jti
+- [x] 180. 登出吊销当前 jti
   Parent: 133
   Do: `POST /api/v1/auth/logout` 吊销当前 jti，之后同一访问令牌被拒。
   Red: `go test ./internal/authz -run '^TestLogoutRevokes$' -count=1` → `a logged-out access token must be rejected`
@@ -2046,7 +2046,7 @@
   Commit: `test(authz): logout revokes the jti`
   Recommended task executor category: deep-low。
 
-- [ ] 181. 当前主体与角色
+- [x] 181. 当前主体与角色
   Parent: 133
   Do: `GET /api/v1/auth/me` 返回当前主体标识与角色，不含任何密钥或令牌内容。
   Red: `go test ./internal/authz -run '^TestMe$' -count=1` → `the me endpoint must return the principal and roles only`
@@ -2057,7 +2057,7 @@
   Commit: `test(authz): me endpoint`
   Recommended task executor category: deep-low。
 
-- [ ] 182. 摘要不符不登记
+- [x] 182. 摘要不符不登记
   Parent: 105
   Do: 对象回读摘要或字节数与预期不符时，不登记索引、不发 `artifact_ready`，并记录失败原因。
   Red: `go test ./internal/api -run '^TestArtifactDigestMismatchBlocksRegistration$' -count=1` → `a digest mismatch must leave no registration row and no artifact_ready event`
@@ -2068,7 +2068,7 @@
   Commit: `test(api): digest mismatch blocks registration`
   Recommended task executor category: deep-low。
 
-- [ ] 183. 重复登记冲突
+- [x] 183. 重复登记冲突
   Parent: 105
   Do: 同 `(taskId, attemptId, kind)` 第二次登记返回 409 `state_conflict`，不覆盖已登记内容、不追加第二条事件。
   Red: `go test ./internal/api -run '^TestArtifactDuplicateRegistrationConflicts$' -count=1` → `a second registration for the same task attempt and kind must conflict`
@@ -2079,7 +2079,7 @@
   Commit: `test(api): duplicate artifact registration`
   Recommended task executor category: deep-low。
 
-- [ ] 184. 签发前对象复核
+- [x] 184. 签发前对象复核
   Parent: 107
   Do: 在 107 的签发路径之前用 HEAD 读取对象字节数与存储端 SHA-256（由 105 上传时写入校验和），与索引不一致时不签发链接、签发器零调用，返回 404 `not_found`（对象不可交付，不泄露索引内容，不占用 409 与 `state_conflict`），并写恰好一条审计，审计里记明不一致的字段。
   Red: `go test ./internal/api -run '^TestArtifactDownloadRefusesMismatchedObject$' -count=1` → `a stored size or digest mismatch must withhold the link, return not_found and audit once`
@@ -2090,7 +2090,7 @@
   Commit: `feat(api): verify the stored object before signing`
   Recommended task executor category: deep-low。
 
-- [ ] 185. 签发有效期上限
+- [x] 185. 签发有效期上限
   Parent: 107
   Do: 在签发器处把有效期截断为 `min(配置值, 900 秒)`，签发的到期时间因此永不超过 900 秒；不采用“拒绝签发”的另一种行为。
   Red: `go test ./internal/api -run '^TestArtifactDownloadCapsTtlAt900Seconds$' -count=1` → `the issued expiry must be clamped to at most 900 seconds`
@@ -2101,7 +2101,7 @@
   Commit: `feat(api): clamp artifact link ttl to fifteen minutes`
   Recommended task executor category: deep-low。
 
-- [ ] 186. 重复准入只扣减一次预留
+- [x] 186. 重复准入只扣减一次预留
   Parent: 73
   Do: 同一任务重复准入时配额与仓库锁的预留只扣减一次，不产生第二次扣减。
   Red: `go test ./internal/admission -run '^TestReserveOnce$' -count=1` → `a repeated admission must not reserve twice`
@@ -2112,7 +2112,7 @@
   Commit: `test(admission): reserve exactly once`
   Recommended task executor category: deep-low。
 
-- [ ] 187. 补分类与 TTL 扫描的竞争
+- [x] 187. 补分类与 TTL 扫描的竞争
   Parent: 11
   Do: 补分类与 TTL 扫描并发时先提交者胜：补分类先提交则任务保持已分类且不发生超时拒绝；TTL 先提交则补分类被拒。
   Red: `go test ./internal/admission -run '^TestClassificationRaceFirstWins$' -count=1` → `a patch that commits first must keep the task classified while the TTL scan loses`
@@ -2123,7 +2123,7 @@
   Commit: `test(admission): classification race first wins`
   Recommended task executor category: deep-low。
 
-- [ ] 188. 命令每一步都写同名事件
+- [x] 188. 命令每一步都写同名事件
   Parent: 24
   Do: 在命令记录与状态推进处写入 M0 §5 冻结的命令事件：记录时写 `command_recorded`，其后每条合法边写对应的 `command_accepted`、`command_applied`、`command_completed`、`command_unknown`、`command_rejected`。每次写入与命令行状态变更在同一事务提交，每条边恰好一条，不发未签收的事件名。
   Red: `go test ./internal/api -run '^TestCommandStepsEmitSameNamedEvent$' -count=1` → `recording a command must append command_recorded and every later edge must append its own event`
@@ -2134,7 +2134,7 @@
   Commit: `feat(api): emit command events at every step`
   Recommended task executor category: deep-low。
 
-- [ ] 189. 命令被拒后任务回到 running
+- [x] 189. 命令被拒后任务回到 running
   Parent: 179
   Do: 已证实的取消命令被拒且未应用、同一 attempt 仍活跃时，在写 `command_rejected` 的同一事务里把任务从 `cancel_requested` 退回 `running`，并写一条带 `payload.transition` 与拒绝依据的 `progress_note`。证据不足或清理出错时保持 `cancel_requested`，不回退。
   Red: `go test ./internal/api -run '^TestRejectedCancelRevertsToRunning$' -count=1` → `a proven rejected cancel must revert the task to running in the same transaction`
@@ -2145,7 +2145,7 @@
   Commit: `feat(api): revert a proven rejected cancel to running`
   Recommended task executor category: deep-low。
 
-- [ ] 190. cancel_requested 期间禁成功判定
+- [x] 190. cancel_requested 期间禁成功判定
   Parent: 101
   Do: 任务处于 `cancel_requested` 时，即使到达与 refs 相符的成功证据，也不生成 patch/report 交付、不发起终态回调，证据只进入取消对账。
   Red: `go test ./internal/api -run '^TestCancelRequestedBlocksDelivery$' -count=1` → `success evidence during cancel_requested must not produce a patch or a delivery callback`
@@ -2156,7 +2156,7 @@
   Commit: `feat(api): block delivery while cancellation is requested`
   Recommended task executor category: deep-low。
 
-- [ ] 191. cancel_requested 期间禁新 attempt
+- [x] 191. cancel_requested 期间禁新 attempt
   Parent: 101
   Do: 任务处于 `cancel_requested` 时不再创建新 attempt，恢复路径与派发路径都不得写入新 attempt。
   Min: 复用 78 的派发前置与 60 的仲裁；在派发入口读任务当前状态拒绝。
@@ -2167,7 +2167,7 @@
   Commit: `feat(api): refuse new attempts while cancellation is requested`
   Recommended task executor category: deep-low。
 
-- [ ] 192. 清理失败留下可查的错误记录
+- [x] 192. 清理失败留下可查的错误记录
   Parent: 102
   Do: 取消请求期间清理失败时，状态保持 `cancel_requested`、租约继续占用，并在同一路径追加一条不带迁移标记的 `progress_note`，内容含清理动作与脱敏后的失败原因。只使用冻结事件名，不新增事件。
   Red: `go test ./internal/api -run '^TestCleanupFailureIsRecorded$' -count=1` → `a failed cleanup must be recorded while the task stays cancel_requested`

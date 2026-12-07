@@ -1,0 +1,4 @@
+=== RUN   TestAuditQueryStaysInAuthorizedScope
+--- PASS: TestAuditQueryStaysInAuthorizedScope (0.10s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api	0.101s

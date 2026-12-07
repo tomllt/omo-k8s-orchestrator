@@ -1,0 +1,4 @@
+=== RUN   TestCrossProjectDenialMatrix
+--- PASS: TestCrossProjectDenialMatrix (0.14s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api	0.143s

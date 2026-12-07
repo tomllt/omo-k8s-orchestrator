@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestTightenOnly$' -count=1
+=== RUN   TestTightenOnly
+--- PASS: TestTightenOnly (0.05s)

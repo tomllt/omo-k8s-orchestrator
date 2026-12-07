@@ -1,0 +1,10 @@
+{
+  "diagnosticsReadable": true,
+  "duplicateAttempts": 0,
+  "finalStatus": "failed",
+  "leaseReleased": true,
+  "ok": true,
+  "taskId": "tsk_1796617246560358688",
+  "terminalReason": "evicted",
+  "verdict": "PASS"
+}

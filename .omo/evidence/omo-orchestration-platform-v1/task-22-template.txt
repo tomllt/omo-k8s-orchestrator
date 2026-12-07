@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestTemplateV3Validation$' -count=1
+=== RUN   TestTemplateV3Validation
+--- PASS: TestTemplateV3Validation (0.07s)

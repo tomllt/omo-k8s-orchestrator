@@ -1,0 +1,22 @@
+[
+  {
+    "name": "gate-1-single-pod-recovery",
+    "ok": true,
+    "evidence": "pod=omo-w-att-g1-81ac4cc7072fa75a uid=uid-omo-w-att-g1-81ac4cc7072fa75a total_pods=1 create_calls=2"
+  },
+  {
+    "name": "gate-2-sse-resume-no-loss",
+    "ok": true,
+    "evidence": "part1=[1 2 3] part2=[4 5 6] zero_dupes=true zero_drops=true"
+  },
+  {
+    "name": "gate-5-isolation-and-credentials",
+    "ok": true,
+    "evidence": "sa_token=false non_root=true ro_rootfs=true cp_creds_absent=true unlisted_egress=denied cross_project_read=403"
+  },
+  {
+    "name": "task-51-migration-verdict",
+    "ok": true,
+    "evidence": "file=task-51-verdict.md has_pass=true has_fail=false"
+  }
+]

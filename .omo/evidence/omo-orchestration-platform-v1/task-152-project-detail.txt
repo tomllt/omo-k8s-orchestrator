@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestProjectDetailMemberOnly$' -count=1
+=== RUN   TestProjectDetailMemberOnly
+--- PASS: TestProjectDetailMemberOnly (0.05s)

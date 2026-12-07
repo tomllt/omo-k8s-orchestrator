@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestDeliveryDoesNotMergeOrPush$' -count=1
+=== RUN   TestDeliveryDoesNotMergeOrPush
+--- PASS: TestDeliveryDoesNotMergeOrPush (0.06s)

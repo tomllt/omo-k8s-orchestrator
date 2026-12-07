@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestTaskListFilters$' -count=1
+=== RUN   TestTaskListFilters
+--- PASS: TestTaskListFilters (0.04s)

@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestObservationReceiptAndSanitize$' -count=1
+=== RUN   TestObservationReceiptAndSanitize
+--- PASS: TestObservationReceiptAndSanitize (0.06s)

@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/dispatch -run '^TestConcurrentIdempotentOneTaskAcrossAdmission$' -count=1
+=== RUN   TestConcurrentIdempotentOneTaskAcrossAdmission
+--- PASS: TestConcurrentIdempotentOneTaskAcrossAdmission (0.07s)

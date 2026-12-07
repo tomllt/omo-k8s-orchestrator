@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCleanupFailureIsRecorded$' -count=1
+=== RUN   TestCleanupFailureIsRecorded
+--- PASS: TestCleanupFailureIsRecorded (0.06s)

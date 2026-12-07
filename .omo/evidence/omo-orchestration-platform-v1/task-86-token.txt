@@ -1,0 +1,11 @@
+# Command: bun test test/senpi-observation.test.ts
+bun test v1.4.5 (a7733435c)
+
+test/senpi-observation.test.ts:
+(pass) Task 86: RPC token self-check & Senpi observation flow > worker refuses to start without SENPI_RPC_REQUIRE_TOKEN=1 [0.12ms]
+(pass) Task 86: RPC token self-check & Senpi observation flow > Worker->Go->SSE observation flow does not decide success on agent_end alone [2.89ms]
+
+ 2 pass
+ 0 fail
+ 10 expect() calls
+Ran 2 tests across 1 file. [10.00ms]

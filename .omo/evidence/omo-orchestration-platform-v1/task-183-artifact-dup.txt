@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestArtifactDuplicateRegistrationConflicts$' -count=1
+=== RUN   TestArtifactDuplicateRegistrationConflicts
+--- PASS: TestArtifactDuplicateRegistrationConflicts (0.06s)

@@ -1,0 +1,10 @@
+rollout-verify: PASS (zero-loss drain verified, pinned rollback regression passed, candidate image pair restored)
+
+test/legacy-image-pin.test.ts:
+(pass) Task 15: legacy Worker image pin > legacy image pin exists with valid image and sha256 digest [0.31ms]
+(pass) Task 15: legacy Worker image pin > legacy e2e suite file remains intact for pinned rollback verification [0.05ms]
+
+ 2 pass
+ 0 fail
+ 10 expect() calls
+Ran 2 tests across 1 file. [7.00ms]

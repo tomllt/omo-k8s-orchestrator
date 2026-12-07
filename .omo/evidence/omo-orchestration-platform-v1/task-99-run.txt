@@ -1,0 +1,10 @@
+# Command: bun test test/worker-artifacts.test.ts
+bun test v1.4.5 (a7733435c)
+
+test/worker-artifacts.test.ts:
+(pass) Task 99: non-empty patch/report without push/merge & evidence-gated terminal SSE replay > produces non-empty patch and structured report without pushing or auto-merging [38.47ms]
+
+ 1 pass
+ 0 fail
+ 10 expect() calls
+Ran 1 test across 1 file. [46.00ms]

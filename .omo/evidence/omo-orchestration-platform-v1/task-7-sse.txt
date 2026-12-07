@@ -1,0 +1,4 @@
+=== RUN   TestHandoffRaceReconnectUsesLastDeliveredCursor
+--- PASS: TestHandoffRaceReconnectUsesLastDeliveredCursor (0.06s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/sse	0.067s

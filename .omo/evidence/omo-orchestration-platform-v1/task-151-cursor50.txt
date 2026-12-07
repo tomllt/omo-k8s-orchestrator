@@ -1,0 +1,4 @@
+=== RUN   TestCursorFiftyWriters
+--- PASS: TestCursorFiftyWriters (1.43s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events	1.438s

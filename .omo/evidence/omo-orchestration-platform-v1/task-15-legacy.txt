@@ -1,0 +1,11 @@
+# Command: bun test test/legacy-image-pin.test.ts
+bun test v1.4.5 (a7733435c)
+
+test/legacy-image-pin.test.ts:
+(pass) Task 15: legacy Worker image pin > legacy image pin exists with valid image and sha256 digest [0.37ms]
+(pass) Task 15: legacy Worker image pin > legacy e2e suite file remains intact for pinned rollback verification [0.06ms]
+
+ 2 pass
+ 0 fail
+ 10 expect() calls
+Ran 2 tests across 1 file. [8.00ms]

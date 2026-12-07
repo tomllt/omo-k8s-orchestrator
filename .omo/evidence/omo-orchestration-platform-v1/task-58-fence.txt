@@ -1,0 +1,4 @@
+=== RUN   TestFencePreviousValueCannotWriteCurrentAttempt
+--- PASS: TestFencePreviousValueCannotWriteCurrentAttempt (0.05s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/store	0.056s

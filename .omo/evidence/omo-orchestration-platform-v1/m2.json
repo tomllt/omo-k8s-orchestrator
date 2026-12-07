@@ -1,0 +1,44 @@
+[
+  {
+    "name": "m2-gate-1-lost-create-receipt",
+    "ok": true,
+    "evidence": "pod=omo-w-att-g1-81ac4cc7072fa75a uid=uid-omo-w-att-g1-81ac4cc7072fa75a total_pods=1 create_calls=2",
+    "taskId": 27
+  },
+  {
+    "name": "m2-gate-2-reconnect-no-loss",
+    "ok": true,
+    "evidence": "part1=[1 2 3] part2=[4 5 6] zero_dupes=true zero_drops=true heartbeat_cursor=none",
+    "taskId": 110
+  },
+  {
+    "name": "m2-restart-adopt-live-worker",
+    "ok": true,
+    "evidence": "attempts=1 fence=1 uid=uid-111 create_calls=0 replayed=2",
+    "taskId": 111
+  },
+  {
+    "name": "m2-restart-lost-worker-fails",
+    "ok": true,
+    "evidence": "status=failed reason=worker_unconfirmable_after_restart attempts=1 second_exec=0",
+    "taskId": 149
+  },
+  {
+    "name": "m2-capacity-queue-convergence",
+    "ok": true,
+    "evidence": "queue_reason=cluster_capacity expired_status=failed expired_attempts=0",
+    "taskId": 112
+  },
+  {
+    "name": "m2-idempotent-replay",
+    "ok": true,
+    "evidence": "tasks=1 deduped_obs_events=1",
+    "taskId": 113
+  },
+  {
+    "name": "m2-15-table-parity-verdict",
+    "ok": true,
+    "evidence": "task-51-verdict.md pass=true",
+    "taskId": 51
+  }
+]

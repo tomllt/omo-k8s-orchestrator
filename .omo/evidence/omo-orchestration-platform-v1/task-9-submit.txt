@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestSubmitCreatesDurableSnapshot$' -count=1
+=== RUN   TestSubmitCreatesDurableSnapshot
+--- PASS: TestSubmitCreatesDurableSnapshot (0.05s)

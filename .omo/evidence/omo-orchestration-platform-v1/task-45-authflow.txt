@@ -1,0 +1,9 @@
+bun test v1.4.5 (a7733435c)
+
+src/lib/auth.test.ts:
+(pass) ConsoleAuthFlow (Task 45) > login keeps access token in memory only, refresh rotates via cookie, logout clears [0.99ms]
+
+ 1 pass
+ 0 fail
+ 7 expect() calls
+Ran 1 test across 1 file. [5.00ms]

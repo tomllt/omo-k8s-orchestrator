@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCommandSixStates$' -count=1
+=== RUN   TestCommandSixStates
+--- PASS: TestCommandSixStates (0.07s)

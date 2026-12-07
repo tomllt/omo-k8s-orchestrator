@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCommandRejected$' -count=1
+=== RUN   TestCommandRejected
+--- PASS: TestCommandRejected (0.06s)

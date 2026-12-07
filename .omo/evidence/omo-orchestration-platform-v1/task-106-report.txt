@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestReportSchemaV1$' -count=1
+=== RUN   TestReportSchemaV1
+--- PASS: TestReportSchemaV1 (0.00s)

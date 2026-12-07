@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestPinnedTemplateDoesNotDrift$' -count=1
+=== RUN   TestPinnedTemplateDoesNotDrift
+--- PASS: TestPinnedTemplateDoesNotDrift (0.08s)

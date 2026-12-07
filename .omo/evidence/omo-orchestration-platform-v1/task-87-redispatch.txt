@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/dispatch -run '^TestRedispatchFromStorage$' -count=1
+=== RUN   TestRedispatchFromStorage
+--- PASS: TestRedispatchFromStorage (0.06s)

@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestArtifactDigestMismatchBlocksRegistration$' -count=1
+=== RUN   TestArtifactDigestMismatchBlocksRegistration
+--- PASS: TestArtifactDigestMismatchBlocksRegistration (0.06s)

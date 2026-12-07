@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestArtifactRegisterAfterVerifiedUpload$' -count=1
+=== RUN   TestArtifactRegisterAfterVerifiedUpload
+--- PASS: TestArtifactRegisterAfterVerifiedUpload (0.06s)

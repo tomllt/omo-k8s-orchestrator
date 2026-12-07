@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/dispatch -run '^TestAdmissionCommitsIntentBeforeCreate$' -count=1
+=== RUN   TestAdmissionCommitsIntentBeforeCreate
+--- PASS: TestAdmissionCommitsIntentBeforeCreate (0.05s)

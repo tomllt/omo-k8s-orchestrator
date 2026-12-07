@@ -1,0 +1,6 @@
+{
+  "name": "m2-gate-1-lost-create-receipt",
+  "ok": true,
+  "evidence": "pod=omo-w-att-g1-81ac4cc7072fa75a uid=uid-omo-w-att-g1-81ac4cc7072fa75a total_pods=1 create_calls=2",
+  "taskId": 27
+}

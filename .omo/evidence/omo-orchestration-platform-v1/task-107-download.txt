@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestArtifactDownloadIssuesScopedExpiringLink$' -count=1
+=== RUN   TestArtifactDownloadIssuesScopedExpiringLink
+--- PASS: TestArtifactDownloadIssuesScopedExpiringLink (0.07s)

@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestSubscriptionSeqReuse$' -count=1
+=== RUN   TestSubscriptionSeqReuse
+--- PASS: TestSubscriptionSeqReuse (0.06s)

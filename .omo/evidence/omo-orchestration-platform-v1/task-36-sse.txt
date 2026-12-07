@@ -1,0 +1,10 @@
+bun test v1.4.5 (a7733435c)
+
+src/lib/sse.test.ts:
+(pass) TaskEventStream SSE client (Task 36) > parses frames, sends Last-Event-ID, and deduplicates cursors [1.36ms]
+(pass) TaskEventStream SSE client (Task 36) > parseSseChunk ignores comment keepalives [0.04ms]
+
+ 2 pass
+ 0 fail
+ 6 expect() calls
+Ran 2 tests across 1 file. [7.00ms]

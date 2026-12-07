@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestRepeatedCancelWhileRequestedIsNoop$' -count=1
+=== RUN   TestRepeatedCancelWhileRequestedIsNoop
+--- PASS: TestRepeatedCancelWhileRequestedIsNoop (0.06s)

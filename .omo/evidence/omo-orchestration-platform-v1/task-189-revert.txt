@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestRejectedCancelRevertsToRunning$' -count=1
+=== RUN   TestRejectedCancelRevertsToRunning
+--- PASS: TestRejectedCancelRevertsToRunning (0.06s)

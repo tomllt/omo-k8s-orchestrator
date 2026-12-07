@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestSecurityOverride$' -count=1
+=== RUN   TestSecurityOverride
+--- PASS: TestSecurityOverride (0.04s)

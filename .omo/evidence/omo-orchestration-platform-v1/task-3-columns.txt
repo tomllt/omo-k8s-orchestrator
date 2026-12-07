@@ -1,0 +1,4 @@
+=== RUN   TestTasksCarrySignedSubmissionColumns
+--- PASS: TestTasksCarrySignedSubmissionColumns (0.06s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb	0.061s

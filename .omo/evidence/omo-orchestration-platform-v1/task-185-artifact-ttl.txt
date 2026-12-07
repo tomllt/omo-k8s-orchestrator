@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestArtifactDownloadCapsTtlAt900Seconds$' -count=1
+=== RUN   TestArtifactDownloadCapsTtlAt900Seconds
+--- PASS: TestArtifactDownloadCapsTtlAt900Seconds (0.07s)

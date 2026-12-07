@@ -1,0 +1,12 @@
+skew-verify: PASS
+  pair_1: old-worker + new-controlplane -> observations preserved (legacy fallback)
+  pair_2: new-worker + old-controlplane -> observations preserved (forward compatible)
+
+test/senpi-observation.test.ts:
+(pass) Task 86: RPC token self-check & Senpi observation flow > worker refuses to start without SENPI_RPC_REQUIRE_TOKEN=1 [0.13ms]
+(pass) Task 86: RPC token self-check & Senpi observation flow > Worker->Go->SSE observation flow does not decide success on agent_end alone [2.28ms]
+
+ 2 pass
+ 0 fail
+ 10 expect() calls
+Ran 2 tests across 1 file. [9.00ms]

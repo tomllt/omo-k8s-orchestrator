@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/admission -run '^TestClassificationTTL$' -count=1
+=== RUN   TestClassificationTTL
+--- PASS: TestClassificationTTL (0.04s)

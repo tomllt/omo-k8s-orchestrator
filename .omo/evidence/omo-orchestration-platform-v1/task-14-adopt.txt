@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/reconcile -run '^TestStartupAdoptsRunning$' -count=1
+=== RUN   TestStartupAdoptsRunning
+--- PASS: TestStartupAdoptsRunning (0.05s)

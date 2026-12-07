@@ -1,0 +1,4 @@
+=== RUN   TestMetricThresholds
+--- PASS: TestMetricThresholds (0.00s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/gates	0.003s

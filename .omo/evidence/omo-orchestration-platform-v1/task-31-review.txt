@@ -1,0 +1,4 @@
+=== RUN   TestReviewOnlyOnSucceeded
+--- PASS: TestReviewOnlyOnSucceeded (0.11s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/api	0.112s

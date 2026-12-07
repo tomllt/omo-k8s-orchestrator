@@ -1,0 +1,4 @@
+=== RUN   TestTaskEdgesMatchSignedTable
+--- PASS: TestTaskEdgesMatchSignedTable (0.00s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/store	0.002s

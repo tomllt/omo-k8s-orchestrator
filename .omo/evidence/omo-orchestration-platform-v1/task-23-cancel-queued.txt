@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCancelQueuedViaCommand$' -count=1
+=== RUN   TestCancelQueuedViaCommand
+--- PASS: TestCancelQueuedViaCommand (0.07s)

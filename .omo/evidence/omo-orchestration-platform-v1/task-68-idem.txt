@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestIdempotentReplay$' -count=1
+=== RUN   TestIdempotentReplay
+--- PASS: TestIdempotentReplay (0.06s)

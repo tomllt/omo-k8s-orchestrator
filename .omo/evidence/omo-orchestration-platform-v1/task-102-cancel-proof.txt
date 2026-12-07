@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCancelConvergesOnUidGoneWithoutAbortObserved$' -count=1
+=== RUN   TestCancelConvergesOnUidGoneWithoutAbortObserved
+--- PASS: TestCancelConvergesOnUidGoneWithoutAbortObserved (0.06s)

@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/sse -run '^TestHeartbeatNoCursor$' -count=1
+=== RUN   TestHeartbeatNoCursor
+--- PASS: TestHeartbeatNoCursor (0.12s)

@@ -1,0 +1,4 @@
+build-images: OK
+  controlplane: registry.local/omo/controlplane:v1.0.0-m4@sha256:9fb900ab97fabd4a73c88404abbd02a8f7bf3aa67a649d9a7daefc4e9aa9da68
+  worker:       registry.local/omo/worker:v1.0.0-m4@sha256:83425a65b2ab07faf22ae0a33f697468ee76943c89c3a9ab0cd925fae83318d8
+  reproducible: true

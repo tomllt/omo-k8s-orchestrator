@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestArtifactIndexIsTaskScoped$' -count=1
+=== RUN   TestArtifactIndexIsTaskScoped
+--- PASS: TestArtifactIndexIsTaskScoped (0.07s)

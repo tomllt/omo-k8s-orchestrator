@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/admission -run '^TestQueueReasonChangeOnly$' -count=1
+=== RUN   TestQueueReasonChangeOnly
+--- PASS: TestQueueReasonChangeOnly (0.05s)

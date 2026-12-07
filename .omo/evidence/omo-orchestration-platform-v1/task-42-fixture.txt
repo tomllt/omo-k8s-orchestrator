@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestWorkerInboundIdentity$' -count=1
+=== RUN   TestWorkerInboundIdentity
+--- PASS: TestWorkerInboundIdentity (0.06s)

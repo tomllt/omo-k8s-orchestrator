@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestProjectList$' -count=1
+=== RUN   TestProjectList
+--- PASS: TestProjectList (0.05s)

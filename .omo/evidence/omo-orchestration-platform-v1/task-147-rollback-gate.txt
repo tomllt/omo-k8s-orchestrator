@@ -1,0 +1,29 @@
+rollback-gate: PASS
+{
+  "errorRateTrigger": {
+    "haltRollout": true,
+    "preserveTerminalData": true,
+    "triggers": [
+      "error_rate_breach(0.12>0.05)"
+    ]
+  },
+  "migrationFailureTrigger": {
+    "haltRollout": true,
+    "preserveTerminalData": true,
+    "triggers": [
+      "migration_failed"
+    ]
+  },
+  "drillThresholdTrigger": {
+    "haltRollout": true,
+    "preserveTerminalData": true,
+    "triggers": [
+      "queue_p95_breach(35000>30000)"
+    ]
+  },
+  "healthyCase": {
+    "haltRollout": false,
+    "preserveTerminalData": true,
+    "triggers": []
+  }
+}

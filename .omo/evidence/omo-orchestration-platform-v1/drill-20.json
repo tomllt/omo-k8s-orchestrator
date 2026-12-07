@@ -1,0 +1,38 @@
+{
+  "controlplaneDigest": "sha256:9fb900ab97fabd4a73c88404abbd02a8f7bf3aa67a649d9a7daefc4e9aa9da68",
+  "controlplaneImage": "registry.local/omo/controlplane:v1.0.0-m4",
+  "converged": 20,
+  "ok": true,
+  "projects": [
+    "proj_m4_a",
+    "proj_m4_b"
+  ],
+  "queueP95Ms": 2000,
+  "runP95Ms": 10000,
+  "taskIds": [
+    "tsk_1796617246492424199",
+    "tsk_1796617246496155167",
+    "tsk_1796617246499919071",
+    "tsk_1796617246503430195",
+    "tsk_1796617246507010319",
+    "tsk_1796617246510510311",
+    "tsk_1796617246514579621",
+    "tsk_1796617246518266127",
+    "tsk_1796617246521829139",
+    "tsk_1796617246525415284",
+    "tsk_1796617246529317412",
+    "tsk_1796617246533158192",
+    "tsk_1796617246537513296",
+    "tsk_1796617246541455594",
+    "tsk_1796617246545134753",
+    "tsk_1796617246548821782",
+    "tsk_1796617246552451654",
+    "tsk_1796617246556457376",
+    "tsk_1796617246560358688",
+    "tsk_1796617246564558419"
+  ],
+  "totalSubmitted": 20,
+  "verdict": "PASS",
+  "workerDigest": "sha256:83425a65b2ab07faf22ae0a33f697468ee76943c89c3a9ab0cd925fae83318d8",
+  "workerImage": "registry.local/omo/worker:v1.0.0-m4"
+}

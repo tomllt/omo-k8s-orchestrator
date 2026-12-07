@@ -1,0 +1,10 @@
+bun test v1.4.5 (a7733435c)
+
+test/legacy-retirement.test.ts:
+(pass) Legacy Bun control plane retirement (Task 39) > legacy orchestrator entry refuses to start the old control plane and points to Go controld [0.17ms]
+(pass) Legacy Bun control plane retirement (Task 39) > migration guide documents contract mapping, compatibility window, and non-migratable items [0.10ms]
+
+ 2 pass
+ 0 fail
+ 8 expect() calls
+Ran 2 tests across 1 file. [7.00ms]

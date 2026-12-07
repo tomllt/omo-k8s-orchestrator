@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/events -run '^TestSentinelAbsent$' -count=1
+=== RUN   TestSentinelAbsent
+--- PASS: TestSentinelAbsent (0.05s)

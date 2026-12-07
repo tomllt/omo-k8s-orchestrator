@@ -1,0 +1,9 @@
+bun test v1.4.5 (a7733435c)
+
+src/lib/sse-gap.test.ts:
+(pass) TaskEventStream weak network & gap recovery (Task 131) > retries transient failures, flags source_gap and triggers retention_reset resync [6.66ms]
+
+ 1 pass
+ 0 fail
+ 6 expect() calls
+Ran 1 test across 1 file. [12.00ms]

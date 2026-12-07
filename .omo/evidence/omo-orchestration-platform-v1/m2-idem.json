@@ -1,0 +1,6 @@
+{
+  "name": "m2-idempotent-replay",
+  "ok": true,
+  "evidence": "tasks=1 deduped_obs_events=1",
+  "taskId": 113
+}

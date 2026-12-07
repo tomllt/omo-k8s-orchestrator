@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestTaskDetail$' -count=1
+=== RUN   TestTaskDetail
+--- PASS: TestTaskDetail (0.05s)

@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/dispatch -run '^TestEgressPolicy$' -count=1
+=== RUN   TestEgressPolicy
+--- PASS: TestEgressPolicy (0.00s)

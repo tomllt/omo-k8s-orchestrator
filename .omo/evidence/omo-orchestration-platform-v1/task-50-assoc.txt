@@ -1,0 +1,4 @@
+=== RUN   TestCommandEventAttemptAssociation
+--- PASS: TestCommandEventAttemptAssociation (0.07s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/testdb	0.072s

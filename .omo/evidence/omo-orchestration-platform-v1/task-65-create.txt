@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestProjectCreateAtomic$' -count=1
+=== RUN   TestProjectCreateAtomic
+--- PASS: TestProjectCreateAtomic (0.05s)

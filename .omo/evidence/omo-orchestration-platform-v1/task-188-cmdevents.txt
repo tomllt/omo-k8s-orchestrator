@@ -1,0 +1,3 @@
+# Command: go test -v ./internal/api -run '^TestCommandStepsEmitSameNamedEvent$' -count=1
+=== RUN   TestCommandStepsEmitSameNamedEvent
+--- PASS: TestCommandStepsEmitSameNamedEvent (0.07s)

@@ -1,0 +1,4 @@
+=== RUN   TestReplayOrderedExclusive
+--- PASS: TestReplayOrderedExclusive (0.05s)
+PASS
+ok  	github.com/tomllt/omo-k8s-orchestrator/controlplane/internal/events	0.057s

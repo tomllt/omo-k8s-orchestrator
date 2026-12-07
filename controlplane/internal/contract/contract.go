@@ -19,7 +19,10 @@ const EnvelopeVersion = 1
 type TaskStatus string
 
 // Task states. waiting_approval and expired are reserved for v1.1; v1.0 has
-// no path that enters them, but the vocabulary is frozen.
+// no path that enters them, but the vocabulary is frozen. Concretely: neither
+// appears as a target in store.signedTaskEdges, so every transition into them
+// is rejected, and TransitionEventType keeps the expired mapping even though no
+// edge reaches it (TestReservedStatusesAreUnreachable pins both halves).
 const (
 	TaskStatusNeedsClassification TaskStatus = "needs_classification"
 	TaskStatusQueued              TaskStatus = "queued"

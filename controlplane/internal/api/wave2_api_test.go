@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -370,6 +371,16 @@ func TestIdempotentReplay(t *testing.T) {
 	rr2 := doJSON(t, srv, http.MethodPost, "/api/v1/projects/prj_a/tasks", api.Caller{UserID: "u1"}, map[string]string{"Idempotency-Key": "k-68"}, body)
 	if rr2.Code != http.StatusOK || rr2.Header().Get("Idempotent-Replay") != "true" {
 		t.Fatalf("a replayed key with the same fingerprint must return 200: got %d hdr=%q", rr2.Code, rr2.Header().Get("Idempotent-Replay"))
+	}
+	var first, replay map[string]any
+	if err := json.Unmarshal(rr1.Body.Bytes(), &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(rr2.Body.Bytes(), &replay); err != nil {
+		t.Fatal(err)
+	}
+	if first["queuedDeadline"] == nil || !reflect.DeepEqual(first, replay) {
+		t.Fatalf("replay body = %v, want %v", replay, first)
 	}
 }
 

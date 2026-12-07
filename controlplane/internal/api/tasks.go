@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -33,6 +35,22 @@ type submitTaskRequest struct {
 	RetriesReviewID    *string           `json:"retriesReviewId,omitempty"`
 }
 
+type submitTaskResponse struct {
+	ID                  string  `json:"id"`
+	Status              string  `json:"status"`
+	QueuedDeadline      *string `json:"queuedDeadline"`
+	RetriesReviewID     *string `json:"retriesReviewId,omitempty"`
+	RetriesReviewReason *string `json:"retriesReviewReason,omitempty"`
+}
+
+func newTaskID(now time.Time, entropy io.Reader) (string, error) {
+	var suffix [4]byte
+	if _, err := io.ReadFull(entropy, suffix[:]); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("tsk_%d_%x", now.UnixNano(), suffix), nil
+}
+
 func (s *Server) recordRejectionAudit(ctx context.Context, actor, role, projectID, action, reason string) {
 	detail, _ := json.Marshal(map[string]any{"reason": reason})
 	_, _ = s.db.ExecContext(
@@ -51,12 +69,15 @@ func (s *Server) recordRejectionAudit(ctx context.Context, actor, role, projectI
 // It is the single replay path for both the pre-check and the unique-violation
 // recovery so the two cannot drift (H5).
 func (s *Server) replayOrConflict(ctx context.Context, w http.ResponseWriter, projectID, idemKey, fingerprint string) (bool, error) {
-	var existingID, existingFP, existingStatus string
+	var resp submitTaskResponse
+	var existingFP string
+	var executionInput []byte
 	err := s.db.QueryRowContext(
 		ctx,
-		`SELECT id, COALESCE(submission_fingerprint, ''), status FROM tasks WHERE project_id = ? AND idempotency_key = ?`,
+		`SELECT id, COALESCE(submission_fingerprint, ''), status, queued_deadline, execution_input
+		 FROM tasks WHERE project_id = ? AND idempotency_key = ?`,
 		projectID, idemKey,
-	).Scan(&existingID, &existingFP, &existingStatus)
+	).Scan(&resp.ID, &existingFP, &resp.Status, &resp.QueuedDeadline, &executionInput)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -64,11 +85,22 @@ func (s *Server) replayOrConflict(ctx context.Context, w http.ResponseWriter, pr
 		return false, err
 	}
 	if existingFP == fingerprint {
+		// Retry metadata is part of the original submission snapshot.
+		if len(executionInput) > 0 {
+			var input struct {
+				RetriesReviewID     *string `json:"retriesReviewId"`
+				RetriesReviewReason string  `json:"retriesReviewReason"`
+			}
+			if err := json.Unmarshal(executionInput, &input); err != nil {
+				return false, err
+			}
+			if input.RetriesReviewID != nil && strings.TrimSpace(*input.RetriesReviewID) != "" {
+				resp.RetriesReviewID = input.RetriesReviewID
+				resp.RetriesReviewReason = &input.RetriesReviewReason
+			}
+		}
 		w.Header().Set("Idempotent-Replay", "true")
-		writeJSON(w, http.StatusOK, map[string]any{
-			"id":     existingID,
-			"status": existingStatus,
-		})
+		writeJSON(w, http.StatusOK, resp)
 		return true, nil
 	}
 	writeError(w, contract.CodeIdempotencyConflict, "Idempotency key reused with different payload", nil)
@@ -235,7 +267,7 @@ func (s *Server) handleSubmitTask(w http.ResponseWriter, r *http.Request, caller
 		firstEvent = contract.EventTaskClassificationNeeded
 	)
 	now := time.Now().UTC()
-	nowStr := now.Format(time.RFC3339Nano)
+	nowStr := contract.FormatDeadline(now)
 
 	if strings.TrimSpace(req.Category) != "" {
 		var tid, tver, tspec, thash string
@@ -262,7 +294,7 @@ func (s *Server) handleSubmitTask(w http.ResponseWriter, r *http.Request, caller
 			tplID = &tid
 			tplVer = &tver
 			tplHash = &thash
-			dl := now.Add(s.opts.DefaultQueueTTL).Format(time.RFC3339Nano)
+			dl := contract.FormatDeadline(now.Add(s.opts.DefaultQueueTTL))
 			qDeadline = &dl
 			qAt = &nowStr
 			firstEvent = contract.EventTaskQueued
@@ -300,7 +332,11 @@ func (s *Server) handleSubmitTask(w http.ResponseWriter, r *http.Request, caller
 		reqResBytes = string(b)
 	}
 
-	taskID := fmt.Sprintf("tsk_%d", time.Now().UnixNano())
+	taskID, err := newTaskID(now, rand.Reader)
+	if err != nil {
+		writeError(w, contract.CodeInvalidRequest, "Task ID generation failed", nil)
+		return
+	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -374,14 +410,14 @@ func (s *Server) handleSubmitTask(w http.ResponseWriter, r *http.Request, caller
 			}
 		}(taskID)
 	}
-	respBody := map[string]any{
-		"id":             taskID,
-		"status":         status,
-		"queuedDeadline": qDeadline,
+	respBody := submitTaskResponse{
+		ID:             taskID,
+		Status:         string(status),
+		QueuedDeadline: qDeadline,
 	}
 	if req.RetriesReviewID != nil && strings.TrimSpace(*req.RetriesReviewID) != "" {
-		respBody["retriesReviewId"] = *req.RetriesReviewID
-		respBody["retriesReviewReason"] = retriesReviewReason
+		respBody.RetriesReviewID = req.RetriesReviewID
+		respBody.RetriesReviewReason = &retriesReviewReason
 	}
 	writeJSON(w, http.StatusAccepted, respBody)
 }
@@ -711,7 +747,7 @@ func (s *Server) handlePatchTaskClassification(w http.ResponseWriter, r *http.Re
 
 	now := time.Now().UTC()
 	nowStr := now.Format(time.RFC3339Nano)
-	qDeadline := now.Add(s.opts.DefaultQueueTTL).Format(time.RFC3339Nano)
+	qDeadline := contract.FormatDeadline(now.Add(s.opts.DefaultQueueTTL))
 	newVer := version + 1
 
 	res, err := tx.ExecContext(

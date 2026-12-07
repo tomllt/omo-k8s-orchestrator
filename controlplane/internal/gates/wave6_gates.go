@@ -119,8 +119,8 @@ type ReleaseReadinessResult struct {
 	Reasons []string `json:"reasons"`
 }
 
-// EvaluateReleaseReadiness inspects every required evidence file in evidenceDir and
-// requires both presence AND an explicit passing verdict (ok: true or verdict: PASS/APPROVE).
+// EvaluateReleaseReadiness requires passing, structurally valid evidence for
+// every stage, including the drill reports referenced by M4.
 func EvaluateReleaseReadiness(evidenceDir string) ReleaseReadinessResult {
 	res := ReleaseReadinessResult{Allowed: true}
 	for _, name := range RequiredReleaseEvidence {
@@ -131,20 +131,79 @@ func EvaluateReleaseReadiness(evidenceDir string) ReleaseReadinessResult {
 			res.Reasons = append(res.Reasons, fmt.Sprintf("missing required evidence: %s", name))
 			continue
 		}
-		var doc map[string]any
-		if err := json.Unmarshal(b, &doc); err != nil {
-			res.Allowed = false
-			res.Reasons = append(res.Reasons, fmt.Sprintf("invalid JSON in %s", name))
-			continue
+		var errEvidence error
+		switch name {
+		case "m4.json":
+			errEvidence = validateM4Evidence(evidenceDir, b)
+		default:
+			errEvidence = validateCheckEvidence(name, b)
 		}
-		okVal, hasOK := doc["ok"].(bool)
-		verdictStr, hasVerdict := doc["verdict"].(string)
-		verdictUpper := strings.ToUpper(strings.TrimSpace(verdictStr))
-		passed := (hasOK && okVal) || (hasVerdict && (verdictUpper == "PASS" || verdictUpper == "APPROVE"))
-		if !passed {
+		if errEvidence != nil {
 			res.Allowed = false
-			res.Reasons = append(res.Reasons, fmt.Sprintf("non-passing verdict in %s", name))
+			res.Reasons = append(res.Reasons, fmt.Sprintf("%s: %v", name, errEvidence))
 		}
 	}
 	return res
+}
+
+type evidenceVerdict struct {
+	OK      *bool   `json:"ok"`
+	Verdict *string `json:"verdict"`
+}
+
+func (v evidenceVerdict) passes() bool {
+	if v.OK == nil && v.Verdict == nil || v.OK != nil && !*v.OK {
+		return false
+	}
+	if v.Verdict == nil {
+		return true
+	}
+	verdict := strings.ToUpper(strings.TrimSpace(*v.Verdict))
+	return verdict == "PASS" || verdict == "APPROVE"
+}
+
+func nonBlank(s string) bool { return strings.TrimSpace(s) != "" }
+
+func validateCheckEvidence(name string, b []byte) error {
+	type check struct {
+		Name     string `json:"name"`
+		Passed   *bool  `json:"passed"`
+		OK       *bool  `json:"ok"`
+		Evidence string `json:"evidence"`
+		TaskID   int    `json:"taskId"`
+	}
+	var doc struct {
+		evidenceVerdict
+		Checks []check `json:"checks"`
+	}
+	// The M1/M2 producers emit arrays of name/ok/evidence records.
+	legacy := (name == "gates-m1.json" || name == "m2.json") && strings.HasPrefix(strings.TrimSpace(string(b)), "[")
+	if legacy {
+		if err := json.Unmarshal(b, &doc.Checks); err != nil {
+			return err
+		}
+	} else {
+		if err := json.Unmarshal(b, &doc); err != nil {
+			return err
+		}
+		if !doc.passes() {
+			return fmt.Errorf("non-passing verdict")
+		}
+	}
+	if len(doc.Checks) == 0 {
+		return fmt.Errorf("missing checks")
+	}
+	seen := make(map[string]bool, len(doc.Checks))
+	for _, c := range doc.Checks {
+		passed := c.Passed != nil && *c.Passed
+		if legacy {
+			passed = c.OK != nil && *c.OK && nonBlank(c.Evidence) && (name != "m2.json" || c.TaskID > 0)
+		}
+		key := strings.TrimSpace(c.Name)
+		if key == "" || seen[key] || !passed {
+			return fmt.Errorf("invalid, duplicate or non-passing check %q", c.Name)
+		}
+		seen[key] = true
+	}
+	return nil
 }

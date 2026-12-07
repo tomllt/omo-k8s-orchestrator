@@ -235,13 +235,36 @@ func ReleaseLeaseWithStopProof(ctx context.Context, db *sql.DB, taskID, attemptI
 	return true, nil
 }
 
+// deadlineUpperBound is a SQL prefilter. Comparing against the next whole
+// second includes all deadlines in the cutoff second, including legacy UTC
+// values without a fraction or with trailing zeros omitted.
+func deadlineUpperBound(cutoff time.Time) string {
+	return contract.FormatDeadline(cutoff.Truncate(time.Second).Add(time.Second))
+}
+
+func deadlineReached(value any, cutoff time.Time) (bool, error) {
+	if deadline, ok := value.(time.Time); ok {
+		return !deadline.After(cutoff), nil // PostgreSQL timestamp
+	}
+	text, ok := value.(string)
+	if !ok {
+		return false, fmt.Errorf("admission: unexpected deadline type %T", value)
+	}
+	deadline, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil {
+		// SQLite's created_at default is UTC but uses a space and no zone.
+		deadline, err = time.Parse("2006-01-02 15:04:05", text)
+	}
+	return !deadline.After(cutoff), err
+}
+
 // ExpireClassifications scans needs_classification tasks older than cutoff and
 // atomically rejects them with terminal_reason='classification_timeout' (Task 11 & 187).
 func ExpireClassifications(ctx context.Context, db *sql.DB, cutoff time.Time) (int, error) {
 	rows, err := db.QueryContext(
 		ctx,
-		`SELECT id, version FROM tasks WHERE status = 'needs_classification' AND created_at <= ?`,
-		cutoff.UTC().Format(time.RFC3339Nano),
+		`SELECT id, version, created_at FROM tasks WHERE status = 'needs_classification' AND created_at <= ?`,
+		deadlineUpperBound(cutoff),
 	)
 	if err != nil {
 		return 0, err
@@ -253,13 +276,22 @@ func ExpireClassifications(ctx context.Context, db *sql.DB, cutoff time.Time) (i
 	var cands []cand
 	for rows.Next() {
 		var c cand
-		if err := rows.Scan(&c.id, &c.ver); err != nil {
+		var deadline any
+		if err := rows.Scan(&c.id, &c.ver, &deadline); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		cands = append(cands, c)
+		if reached, err := deadlineReached(deadline, cutoff); err != nil {
+			rows.Close()
+			return 0, err
+		} else if reached {
+			cands = append(cands, c)
+		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 
 	reason := "classification_timeout"
 	expired := 0
@@ -286,8 +318,8 @@ func ExpireClassifications(ctx context.Context, db *sql.DB, cutoff time.Time) (i
 func ExpireQueuedTasks(ctx context.Context, db *sql.DB, now time.Time) (int, error) {
 	rows, err := db.QueryContext(
 		ctx,
-		`SELECT id, version FROM tasks WHERE status = 'queued' AND queued_deadline IS NOT NULL AND queued_deadline <= ?`,
-		now.UTC().Format(time.RFC3339Nano),
+		`SELECT id, version, queued_deadline FROM tasks WHERE status = 'queued' AND queued_deadline <= ?`,
+		deadlineUpperBound(now),
 	)
 	if err != nil {
 		return 0, err
@@ -299,13 +331,22 @@ func ExpireQueuedTasks(ctx context.Context, db *sql.DB, now time.Time) (int, err
 	var cands []cand
 	for rows.Next() {
 		var c cand
-		if err := rows.Scan(&c.id, &c.ver); err != nil {
+		var deadline any
+		if err := rows.Scan(&c.id, &c.ver, &deadline); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		cands = append(cands, c)
+		if reached, err := deadlineReached(deadline, now); err != nil {
+			rows.Close()
+			return 0, err
+		} else if reached {
+			cands = append(cands, c)
+		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 
 	reason := "queue_timeout"
 	expired := 0
@@ -332,12 +373,12 @@ func ExpireQueuedTasks(ctx context.Context, db *sql.DB, now time.Time) (int, err
 func ExpireStartDeadlines(ctx context.Context, db *sql.DB, now time.Time) (int, error) {
 	rows, err := db.QueryContext(
 		ctx,
-		`SELECT t.id, t.version, a.id
+		`SELECT t.id, t.version, a.id, a.start_deadline
 		 FROM tasks t
 		 INNER JOIN attempts a ON a.task_id = t.id
 		 WHERE t.status = 'starting' AND a.status = 'bound'
-		   AND a.start_deadline IS NOT NULL AND a.start_deadline <= ?`,
-		now.UTC().Format(time.RFC3339Nano),
+		   AND a.start_deadline <= ?`,
+		deadlineUpperBound(now),
 	)
 	if err != nil {
 		return 0, err
@@ -350,13 +391,22 @@ func ExpireStartDeadlines(ctx context.Context, db *sql.DB, now time.Time) (int, 
 	var cands []cand
 	for rows.Next() {
 		var c cand
-		if err := rows.Scan(&c.taskID, &c.ver, &c.attemptID); err != nil {
+		var deadline any
+		if err := rows.Scan(&c.taskID, &c.ver, &c.attemptID, &deadline); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		cands = append(cands, c)
+		if reached, err := deadlineReached(deadline, now); err != nil {
+			rows.Close()
+			return 0, err
+		} else if reached {
+			cands = append(cands, c)
+		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 
 	reason := "start_timeout"
 	expired := 0
@@ -385,12 +435,12 @@ func ExpireStartDeadlines(ctx context.Context, db *sql.DB, now time.Time) (int, 
 func ExpireRunDeadlines(ctx context.Context, db *sql.DB, now time.Time) (int, error) {
 	rows, err := db.QueryContext(
 		ctx,
-		`SELECT t.id, t.version, a.id
+		`SELECT t.id, t.version, a.id, a.run_deadline
 		 FROM tasks t
 		 INNER JOIN attempts a ON a.task_id = t.id
 		 WHERE t.status = 'running' AND a.status = 'active'
-		   AND a.run_deadline IS NOT NULL AND a.run_deadline <= ?`,
-		now.UTC().Format(time.RFC3339Nano),
+		   AND a.run_deadline <= ?`,
+		deadlineUpperBound(now),
 	)
 	if err != nil {
 		return 0, err
@@ -403,13 +453,22 @@ func ExpireRunDeadlines(ctx context.Context, db *sql.DB, now time.Time) (int, er
 	var cands []cand
 	for rows.Next() {
 		var c cand
-		if err := rows.Scan(&c.taskID, &c.ver, &c.attemptID); err != nil {
+		var deadline any
+		if err := rows.Scan(&c.taskID, &c.ver, &c.attemptID, &deadline); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		cands = append(cands, c)
+		if reached, err := deadlineReached(deadline, now); err != nil {
+			rows.Close()
+			return 0, err
+		} else if reached {
+			cands = append(cands, c)
+		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 
 	reason := "execution_timeout"
 	expired := 0

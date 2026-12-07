@@ -311,7 +311,7 @@ func (c *AttemptController) AcceptWorkerReceipt(ctx context.Context, r WorkerRec
 	}
 
 	if _, err := c.db.ExecContext(ctx, `UPDATE attempts SET status = 'active', run_deadline = ? WHERE id = ?`,
-		runDeadline.Format(time.RFC3339Nano), r.AttemptID); err != nil {
+		contract.FormatDeadline(runDeadline), r.AttemptID); err != nil {
 		return WorkerReceipt{}, time.Time{}, err
 	}
 

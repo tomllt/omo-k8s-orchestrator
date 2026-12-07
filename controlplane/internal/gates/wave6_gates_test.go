@@ -55,45 +55,53 @@ func TestMetricThresholds(t *testing.T) {
 
 // Task 144: TestReleaseReadiness
 func TestReleaseReadiness(t *testing.T) {
-	// Fixture 1: missing M3 evidence -> MUST refuse.
-	dirMissing := t.TempDir()
-	for _, name := range gates.RequiredReleaseEvidence {
-		if name == "m3.json" {
-			continue
-		}
-		_ = os.WriteFile(filepath.Join(dirMissing, name), []byte(`{"ok":true,"verdict":"PASS"}`), 0o644)
-	}
-	resMissing := gates.EvaluateReleaseReadiness(dirMissing)
-	if resMissing.Allowed {
-		t.Fatalf("a release without M3 evidence must be refused")
-	}
-
-	// Fixture 2: all files exist, but one verdict is FAIL -> MUST refuse (not just file existence).
-	dirFail := t.TempDir()
-	for _, name := range gates.RequiredReleaseEvidence {
-		payload := `{"ok":true,"verdict":"PASS"}`
-		if name == "f3-verdict.json" {
-			payload = `{"ok":false,"verdict":"REJECT"}`
-		}
-		_ = os.WriteFile(filepath.Join(dirFail, name), []byte(payload), 0o644)
-	}
-	resFail := gates.EvaluateReleaseReadiness(dirFail)
-	if resFail.Allowed {
-		t.Fatalf("a release with a failing verdict must be refused even when all files exist")
-	}
-
-	// Fixture 3: all files exist with PASS/APPROVE -> MUST allow.
-	dirPass := t.TempDir()
-	for _, name := range gates.RequiredReleaseEvidence {
-		payload := `{"ok":true,"verdict":"PASS"}`
-		if strings.HasPrefix(name, "f") {
-			payload = `{"ok":true,"verdict":"APPROVE"}`
-		}
-		_ = os.WriteFile(filepath.Join(dirPass, name), []byte(payload), 0o644)
-	}
-	resPass := gates.EvaluateReleaseReadiness(dirPass)
-	if !resPass.Allowed || len(resPass.Reasons) != 0 {
-		t.Fatalf("expected all-pass fixture to be allowed, got %+v", resPass)
+	for _, tc := range []struct{ name, file, payload string }{
+		{name: "valid"},
+		{"missing", "m3.json", ""},
+		{"failing_verdict", "f3-verdict.json", `{"ok":true,"verdict":"REJECT","checks":[{"name":"qa","passed":true}]}`},
+		{"forged", "gates-m1.json", `{"ok":true}`},
+		{"malformed", "m2.json", `{"ok":true,"checks":[{"name":"restart","passed":"true"}]}`},
+		{"missing_passed", "f4-verdict.json", `{"verdict":"APPROVE","checks":[{"name":"ideal state"}]}`},
+		{"zero_total", "drill-20.json", `{"ok":true,"totalSubmitted":0,"converged":0,"queueP95Ms":0,"runP95Ms":0}`},
+		{"inconsistent", "drill-20.json", `{"ok":true,"totalSubmitted":1,"converged":2,"queueP95Ms":0,"runP95Ms":0,"projects":["a"],"taskIds":["t1"]}`},
+		{"too_many_evictions", "drill-eviction.json", `{"ok":true,"taskId":"t1","finalStatus":"failed","terminalReason":"evicted","duplicateAttempts":0,"evictedPodCount":3,"runningTaskCount":0,"leaseReleased":true,"diagnosticsReadable":true}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			fixtures := map[string]string{
+				"m4.json": `{"ok":true,"controlplaneDigest":"sha256:cp","workerDigest":"sha256:wk",
+					"drill20":"drill-20.json","drillCapacity":"drill-capacity.json","drillEviction":"drill-eviction.json",
+					"metricsResponse":{"metric":"weekly_accepted_tasks","sampleCount":2,"weeklyAcceptedTasks":1},
+					"artifactDownload":{"artifactId":"a1","sha256":"1120b79397f508cf49fd8745bb25771d9b3b52ac16138e4ff3a37b61eb2deec2","verified":true,"response":{"artifactId":"a1","url":"https://storage.example/a1","expiresAt":"2026-12-07T01:00:00Z"}},
+					"priorGates":{"m1":"gates-m1.json","m2":"m2.json"}}`,
+				"drill-20.json":       `{"ok":true,"totalSubmitted":2,"converged":2,"queueP95Ms":0,"runP95Ms":0,"projects":["a","b"],"taskIds":["t1","t2"]}`,
+				"drill-capacity.json": `{"ok":true,"taskId":"t2","observedQueueReason":"cluster_capacity","finalStatus":"succeeded","failedCount":0,"drainedInOrder":true}`,
+				"drill-eviction.json": `{"ok":true,"taskId":"t1","finalStatus":"failed","terminalReason":"evicted","duplicateAttempts":0,"evictedPodCount":1,"runningTaskCount":0,"leaseReleased":true,"diagnosticsReadable":true}`,
+				"gates-m1.json":       `[{"name":"single-pod recovery","ok":true,"evidence":"total_pods=1"}]`,
+				"m2.json":             `[{"name":"restart adoption","ok":true,"evidence":"attempts=1","taskId":111}]`,
+			}
+			for _, name := range gates.RequiredReleaseEvidence {
+				if _, exists := fixtures[name]; !exists {
+					fixtures[name] = `{"verdict":"APPROVE","checks":[{"name":"release verification","passed":true}]}`
+				}
+			}
+			if tc.file != "" {
+				fixtures[tc.file] = tc.payload
+			}
+			for name, payload := range fixtures {
+				if payload != "" {
+					if err := os.WriteFile(filepath.Join(dir, name), []byte(payload), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			res := gates.EvaluateReleaseReadiness(dir)
+			wantAllowed := tc.file == ""
+			if res.Allowed != wantAllowed || (wantAllowed && len(res.Reasons) != 0) ||
+				(!wantAllowed && !strings.Contains(strings.Join(res.Reasons, "\n"), tc.file)) {
+				t.Fatalf("allowed = %v, want %v; reasons: %v", res.Allowed, wantAllowed, res.Reasons)
+			}
+		})
 	}
 }
 

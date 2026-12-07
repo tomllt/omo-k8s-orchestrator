@@ -229,6 +229,32 @@ func TestQueueExpiryAfterRestartWithoutAttempt(t *testing.T) {
 	}
 }
 
+func TestQueueExpiryOrdersLegacyFractionalDeadlines(t *testing.T) {
+	db := seedAdmissionDB(t, 1)
+	_, err := db.Handle.Exec(`INSERT INTO tasks
+		(id, project_id, status, template_id, template_version, template_hash, queued_deadline) VALUES
+		('early', 'prj_adm', 'queued', 'tpl1', 'v1', 'h1', ?),
+		('late', 'prj_adm', 'queued', 'tpl1', 'v1', 'h1', ?)`,
+		"2026-12-07T00:00:01.1Z", "2026-12-07T00:00:01.12Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 7, 0, 0, 1, 110_000_000, time.UTC)
+	n, err := admission.ExpireQueuedTasks(context.Background(), db.Handle, now)
+	if err != nil || n != 1 {
+		t.Fatalf("expired %d tasks, want 1 (err=%v)", n, err)
+	}
+	for id, want := range map[string]string{"early": "failed", "late": "queued"} {
+		var got string
+		if err := db.Handle.QueryRow(`SELECT status FROM tasks WHERE id = ?`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s status = %q, want %q", id, got, want)
+		}
+	}
+}
+
 // Task 76: start timeout transitions task to failed_start/start_timeout while keeping bound attempt until stop proof.
 func TestStartTimeoutKeepsBound(t *testing.T) {
 	db := seedAdmissionDB(t, 1)

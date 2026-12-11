@@ -1,0 +1,37 @@
+== omo real-entry e2e :: 2026-12-08T01:11:30.981Z
+repo=C:\Users\Administrator\workspaces\github-tomllt\omo-k8s-orchestrator
+[PASS] cluster node Ready :: True
+[PASS] worker image omo-worker:default is present locally :: sha256:0198377951ce9
+[PASS] controld /readyz 200
+[PASS] seed users/projects through authz.CreateUser :: seeded
+[PASS] GET /healthz answers 200 ok :: status=200
+[PASS] GET /api/v1/projects without a token is 401 with a Bearer challenge :: status=401 code=unauthenticated
+[PASS] the SSE stream is mounted behind auth (401, not 404) :: status=401
+[PASS] internal worker observation without the token is 401 :: status=401 code=unauthenticated
+[PASS] login as the allowlisted admin answers a JWT :: token 399 bytes
+[PASS] GET /api/v1/auth/me reports platform_admin from the trusted allowlist :: role=platform_admin
+[PASS] project owner and submitter logins answer JWTs :: owner+submitter tokens ok
+[PASS] platform admin creates the second project through POST /api/v1/projects :: 201 prj_e2e_api
+[PASS] a non-admin cannot create a project (403) :: status=403 code=forbidden
+[PASS] the project quota is enforced at the real entry (422 project_limit_reached) :: status=422 code=project_limit_reached
+[PASS] POST task answers 202 queued with a queue deadline :: 202 tsk_1796692302008314500_5101228e
+[PASS] the same Idempotency-Key replay returns 200 with Idempotent-Replay :: 200 replay=true
+[PASS] the same Idempotency-Key with a different payload is 409 idempotency_conflict :: 409 idempotency_conflict
+[PASS] the real Kubernetes API holds exactly one hardened Worker Pod :: omo-w-att-init-tsk-1796692302008314500-93ae465eb226fb3b readOnlyRootFilesystem /tmp+/workspace leafSecret 1
+[PASS] task state and attempt exist as queued/bound through the product API :: att_init_tsk_1796692302008314500_5101228e bound on omo-w-att-init-tsk-1796692302008314500-93ae465eb226fb3b
+[PASS] the events route replays the launch trail by cursor :: 6 events, last cursor 6
+[PASS] the authenticated SSE stream carries the same cursors :: 6 frames, last id 6
+[PASS] Worker Pod reached Running :: omo-w-att-init-tsk-1796692302008314500-93ae465eb226fb3b
+[PASS] the control plane advances queued -> starting -> running from real Pod facts and the Worker receipt :: running, attempt active, startedAt=undefined
+[PASS] Worker gateway is listening through its real Senpi bridge
+[PASS] the real Worker gateway answers 202 for an authenticated task :: 202
+[PASS] the Worker executes the task through its real Senpi bridge :: exitCode=0
+[PASS] the Worker's observations reach the control plane and the SSE stream :: cursor 8 progress_note att_init_tsk_1796692302008314500_5101228e:1
+[PASS] controld stopped for the restart-resume check
+[PASS] after a control-plane restart the SSE stream resumes from Last-Event-ID :: replayed from cursor 8
+[PASS] events after the restart keep ascending cursors without duplicates :: 4 later events, first cursor 9
+[PASS] a non-member cannot read the other project's tasks (403) :: status=403 code=forbidden
+[PASS] platform settings are admin-only :: admin=200 member=403
+[PASS] an owner reads the audit trail, a plain submitter is refused :: 3 audit rows; member=403
+[PASS] the artifact index answers for a member and download rejects an unknown id :: list=200 download=404
+[PASS] cancelling a queued task returns cancelled and removes its Pod :: cancelled, attempt abandoned, pod gone

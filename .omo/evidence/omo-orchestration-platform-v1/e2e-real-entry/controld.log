@@ -1,0 +1,7 @@
+2026/12/08 09:11:40 INFO auto-migration applied file=db/migrations/sqlite/0001_init.sql
+2026/12/08 09:11:40 WARN no S3 configuration; artifacts are stored in memory and do not survive restart
+{"time":"2026-12-08T09:11:40.4718674+08:00","level":"INFO","msg":"control plane listening","addr":":18081"}
+2026/12/08 09:12:18 INFO auto-migration skipped: schema already present file=db/migrations/sqlite/0001_init.sql
+2026/12/08 09:12:18 WARN no S3 configuration; artifacts are stored in memory and do not survive restart
+{"time":"2026-12-08T09:12:18.2895207+08:00","level":"INFO","msg":"control plane listening","addr":":18081"}
+2026/12/08 09:12:26 WARN queued cancel could not revoke or clean up the dispatched attempt taskId=tsk_1796692338848762100_812f86fa attemptId=att_init_tsk_1796692338848762100_812f86fa err="dispatch: task state changed before revocation: task tsk_1796692338848762100_812f86fa"

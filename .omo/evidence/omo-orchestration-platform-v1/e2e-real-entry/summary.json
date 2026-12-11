@@ -1,0 +1,188 @@
+{
+  "startedAt": "2026-12-08T01:12:34.322Z",
+  "ok": true,
+  "checks": [
+    {
+      "name": "cluster node Ready",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "name": "worker image omo-worker:default is present locally",
+      "ok": true,
+      "detail": "sha256:0198377951ce9"
+    },
+    {
+      "name": "controld /readyz 200",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "seed users/projects through authz.CreateUser",
+      "ok": true,
+      "detail": "seeded"
+    },
+    {
+      "name": "GET /healthz answers 200 ok",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "GET /api/v1/projects without a token is 401 with a Bearer challenge",
+      "ok": true,
+      "detail": "status=401 code=unauthenticated"
+    },
+    {
+      "name": "the SSE stream is mounted behind auth (401, not 404)",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "internal worker observation without the token is 401",
+      "ok": true,
+      "detail": "status=401 code=unauthenticated"
+    },
+    {
+      "name": "login as the allowlisted admin answers a JWT",
+      "ok": true,
+      "detail": "token 399 bytes"
+    },
+    {
+      "name": "GET /api/v1/auth/me reports platform_admin from the trusted allowlist",
+      "ok": true,
+      "detail": "role=platform_admin"
+    },
+    {
+      "name": "project owner and submitter logins answer JWTs",
+      "ok": true,
+      "detail": "owner+submitter tokens ok"
+    },
+    {
+      "name": "platform admin creates the second project through POST /api/v1/projects",
+      "ok": true,
+      "detail": "201 prj_e2e_api"
+    },
+    {
+      "name": "a non-admin cannot create a project (403)",
+      "ok": true,
+      "detail": "status=403 code=forbidden"
+    },
+    {
+      "name": "the project quota is enforced at the real entry (422 project_limit_reached)",
+      "ok": true,
+      "detail": "status=422 code=project_limit_reached"
+    },
+    {
+      "name": "POST task answers 202 queued with a queue deadline",
+      "ok": true,
+      "detail": "202 tsk_1796692302008314500_5101228e"
+    },
+    {
+      "name": "the same Idempotency-Key replay returns 200 with Idempotent-Replay",
+      "ok": true,
+      "detail": "200 replay=true"
+    },
+    {
+      "name": "the same Idempotency-Key with a different payload is 409 idempotency_conflict",
+      "ok": true,
+      "detail": "409 idempotency_conflict"
+    },
+    {
+      "name": "the real Kubernetes API holds exactly one hardened Worker Pod",
+      "ok": true,
+      "detail": "omo-w-att-init-tsk-1796692302008314500-93ae465eb226fb3b readOnlyRootFilesystem /tmp+/workspace leafSecret 1"
+    },
+    {
+      "name": "task state and attempt exist as queued/bound through the product API",
+      "ok": true,
+      "detail": "att_init_tsk_1796692302008314500_5101228e bound on omo-w-att-init-tsk-1796692302008314500-93ae465eb226fb3b"
+    },
+    {
+      "name": "the events route replays the launch trail by cursor",
+      "ok": true,
+      "detail": "6 events, last cursor 6"
+    },
+    {
+      "name": "the authenticated SSE stream carries the same cursors",
+      "ok": true,
+      "detail": "6 frames, last id 6"
+    },
+    {
+      "name": "Worker Pod reached Running",
+      "ok": true,
+      "detail": "omo-w-att-init-tsk-1796692302008314500-93ae465eb226fb3b"
+    },
+    {
+      "name": "the control plane advances queued -> starting -> running from real Pod facts and the Worker receipt",
+      "ok": true,
+      "detail": "running, attempt active, startedAt=undefined"
+    },
+    {
+      "name": "Worker gateway is listening through its real Senpi bridge",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the real Worker gateway answers 202 for an authenticated task",
+      "ok": true,
+      "detail": "202"
+    },
+    {
+      "name": "the Worker executes the task through its real Senpi bridge",
+      "ok": true,
+      "detail": "exitCode=0"
+    },
+    {
+      "name": "the Worker's observations reach the control plane and the SSE stream",
+      "ok": true,
+      "detail": "cursor 8 progress_note att_init_tsk_1796692302008314500_5101228e:1"
+    },
+    {
+      "name": "controld stopped for the restart-resume check",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "after a control-plane restart the SSE stream resumes from Last-Event-ID",
+      "ok": true,
+      "detail": "replayed from cursor 8"
+    },
+    {
+      "name": "events after the restart keep ascending cursors without duplicates",
+      "ok": true,
+      "detail": "4 later events, first cursor 9"
+    },
+    {
+      "name": "a non-member cannot read the other project's tasks (403)",
+      "ok": true,
+      "detail": "status=403 code=forbidden"
+    },
+    {
+      "name": "platform settings are admin-only",
+      "ok": true,
+      "detail": "admin=200 member=403"
+    },
+    {
+      "name": "an owner reads the audit trail, a plain submitter is refused",
+      "ok": true,
+      "detail": "3 audit rows; member=403"
+    },
+    {
+      "name": "the artifact index answers for a member and download rejects an unknown id",
+      "ok": true,
+      "detail": "list=200 download=404"
+    },
+    {
+      "name": "cancelling a queued task returns cancelled and removes its Pod",
+      "ok": true,
+      "detail": "cancelled, attempt abandoned, pod gone"
+    }
+  ],
+  "error": null,
+  "entry": {
+    "controlplane": "go build ./cmd/controld -> .tmp/e2e/controld.exe (real process)",
+    "database": "sqlite:./.tmp/e2e/e2e.db with AUTO_MIGRATE=1 from db/migrations/sqlite/0001_init.sql",
+    "kubernetes": "https://kubernetes.docker.internal:6443 via a real omo-orchestrator service-account token",
+    "worker": "dispatched omo-worker:default Pod; the control plane delivers the task through the API-server Pod proxy and the Worker reports observations back"
+  }
+}

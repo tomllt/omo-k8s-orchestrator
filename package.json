@@ -6,7 +6,8 @@
   "scripts": {
     "start:worker": "bun run src/worker/main.ts",
     "start:orchestrator": "bun run src/orchestrator/main.ts",
-    "test": "bun test test/"
+    "test": "bun test test/",
+    "test:e2e:real-entry": "bun run scripts/e2e-real-entry.ts"
   },
   "dependencies": {
     "@code-yeongyu/senpi": "2026.12.1-6"

@@ -205,7 +205,11 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 		dispatchOpts = append(dispatchOpts, dispatch.WithLeafIdentity(secrets, dispatchLeafIssuer{issuer}))
 	}
 	dispatcher := dispatch.NewDispatcher(cfg.db, broker, pods, dispatchOpts...)
-	authSvc, err := authz.NewService(cfg.db, authz.Config{SigningSecret: cfg.jwtSecret, RequireSecret: cfg.production})
+	authSvc, err := authz.NewService(cfg.db, authz.Config{
+		SigningSecret:    cfg.jwtSecret,
+		RequireSecret:    cfg.production,
+		PlatformAdminIDs: cfg.platformAdminIDs,
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -246,11 +250,16 @@ func newControlPlane(cfg *startConfig) (http.Handler, func(), error) {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.HandleFunc("GET /readyz", readyHandler(cfg.ping))
-	mux.Handle("/internal/", workerIdentityMiddleware(cfg.workerToken, internal))
+	workerInternal := workerIdentityMiddleware(cfg.workerToken, internal)
+	mux.Handle("/internal/", workerInternal)
+	mux.Handle("/api/v1/internal/", http.StripPrefix("/api/v1", workerInternal))
 	mux.Handle("/", authSvc.ServeAuthMux(callerMiddleware(cfg.db, business)))
 
+	ctrl := reconcile.NewAttemptController(cfg.db, broker)
+	reconcileCtx, cancelReconcile := context.WithCancel(context.Background())
+	stopReconcile := startReconcileLoop(reconcileCtx, cfg.db, ctrl, pods, cfg.workerToken)
 	stop := startBackgroundLoops(cfg.db)
-	return mux, stop, nil
+	return mux, func() { cancelReconcile(); stopReconcile(); stop() }, nil
 }
 
 type dispatchLeafIssuer struct{ issuer *reconcile.LeafIssuer }

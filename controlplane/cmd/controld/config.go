@@ -42,15 +42,16 @@ const defaultPostgresMigrationsFile = "db/migrations/0001_init.sql"
 // apply when AUTO_MIGRATE=1, and the shared secret the internal worker
 // routes authenticate with.
 type startConfig struct {
-	addr           string
-	db             *sql.DB
-	driver         string
-	ping           pinger
-	closeFn        func() error
-	migrationsFile string
-	workerToken    string
-	jwtSecret      []byte
-	production     bool
+	addr             string
+	db               *sql.DB
+	driver           string
+	ping             pinger
+	closeFn          func() error
+	migrationsFile   string
+	workerToken      string
+	jwtSecret        []byte
+	production       bool
+	platformAdminIDs map[string]bool
 }
 
 // AUTO_MIGRATE=1 names the DDL to apply: MIGRATIONS_FILE wins, then the
@@ -105,11 +106,30 @@ func startConfigFromEnv() (*startConfig, error) {
 		driver:         db.driver,
 		ping:           db.ping,
 		closeFn:        db.close,
-		migrationsFile: autoMigrationsFile(db.driver),
-		workerToken:    os.Getenv("WORKER_API_TOKEN"),
-		jwtSecret:      []byte(jwtSecret),
-		production:     production,
+		migrationsFile:   autoMigrationsFile(db.driver),
+		workerToken:      os.Getenv("WORKER_API_TOKEN"),
+		jwtSecret:        []byte(jwtSecret),
+		production:       production,
+		platformAdminIDs: parsePlatformAdminIDs(os.Getenv("PLATFORM_ADMIN_USER_IDS")),
 	}, nil
+}
+
+// parsePlatformAdminIDs splits the trusted-deployment allowlist
+// PLATFORM_ADMIN_USER_IDS: the comma-separated `sub` ids that may act as
+// platform administrators. Blank entries are ignored, and an unset or blank
+// variable yields nil, which authorizes nobody. Project roles, front-end
+// claims or user-writable metadata can never confer the platform role.
+func parsePlatformAdminIDs(raw string) map[string]bool {
+	ids := make(map[string]bool)
+	for _, part := range strings.Split(raw, ",") {
+		if id := strings.TrimSpace(part); id != "" {
+			ids[id] = true
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return ids
 }
 
 // validateProductionJWTSecret enforces the production signing-key rule: when

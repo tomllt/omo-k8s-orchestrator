@@ -199,6 +199,7 @@ func (s *Server) handleSubmitTask(w http.ResponseWriter, r *http.Request, caller
 	// the INSERT below, which the INSERT failure then recovers from (H5).
 	handled, err := s.replayOrConflict(ctx, w, projectID, idemKey, fingerprint)
 	if err != nil {
+		slog.Error("idempotency lookup failed", "projectId", projectID, "err", err)
 		writeError(w, contract.CodeInvalidRequest, "Idempotency lookup failed", nil)
 		return
 	}

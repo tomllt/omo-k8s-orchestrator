@@ -38,6 +38,14 @@ type PodRecord struct {
 	Labels    map[string]string
 	AttemptID string
 	Fence     int64
+	// Runtime facts read back from the Pod status; zero on create.
+	Phase          string
+	PodIP          string
+	Scheduled      bool
+	ContainerReady bool
+	ImageReady     bool
+	ImagePulling   bool
+	ImagePullError string
 }
 
 // PodClient abstracts Kubernetes Pod create/get/delete with UID preconditions.
@@ -214,9 +222,12 @@ func (d *Dispatcher) MarkCreateSent(ctx context.Context, attemptID string) error
 	return err
 }
 
-// RevokeQueuedDispatch revokes a queued task and its launching attempt before
-// transport send (Task 77): transitions task to cancelled and attempt to
-// launch_failed (dispatch_cancelled).
+// RevokeQueuedDispatch revokes a queued task and its attempt before transport
+// send (Task 77): the task becomes cancelled and the attempt is fenced off
+// (launch_failed for a launch that never became a Pod, abandoned for an
+// already bound Pod). A dispatched Pod that already exists is deleted by UID
+// with its leaf Secret after the transaction commits, so a queued cancel never
+// leaves a running Worker behind (Task 23: revoke dispatch, then clean up).
 func (d *Dispatcher) RevokeQueuedDispatch(ctx context.Context, taskID, attemptID string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -227,9 +238,16 @@ func (d *Dispatcher) RevokeQueuedDispatch(ctx context.Context, taskID, attemptID
 	}
 	defer tx.Rollback()
 
-	var raw string
-	var fence int64
-	if err := tx.QueryRowContext(ctx, `SELECT launch_intent, fence FROM attempts WHERE id = ? AND task_id = ?`, attemptID, taskID).Scan(&raw, &fence); err != nil {
+	var (
+		raw       string
+		fence     int64
+		attStatus string
+		podName   sql.NullString
+		podUID    sql.NullString
+	)
+	if err := tx.QueryRowContext(ctx,
+		`SELECT launch_intent, fence, status, pod_name, pod_uid FROM attempts WHERE id = ? AND task_id = ?`,
+		attemptID, taskID).Scan(&raw, &fence, &attStatus, &podName, &podUID); err != nil {
 		return err
 	}
 	var intent LaunchIntent
@@ -245,7 +263,14 @@ func (d *Dispatcher) RevokeQueuedDispatch(ctx context.Context, taskID, attemptID
 	if _, err := tx.ExecContext(ctx, `UPDATE attempts SET launch_intent = ? WHERE id = ?`, string(b), attemptID); err != nil {
 		return err
 	}
-	if err := store.TransitionAttemptWithFence(ctx, tx, taskID, attemptID, fence, contract.AttemptStatusLaunchFailed); err != nil {
+	target := contract.AttemptStatusLaunchFailed
+	switch contract.AttemptStatus(attStatus) {
+	case contract.AttemptStatusBound:
+		target = contract.AttemptStatusAbandoned
+	case contract.AttemptStatusPlanned:
+		target = contract.AttemptStatusSuperseded
+	}
+	if err := store.TransitionAttemptWithFence(ctx, tx, taskID, attemptID, fence, target); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE tasks SET status = 'cancelled', terminal_reason = 'dispatch_cancelled', version = version + 1 WHERE id = ? AND status = 'queued'`, taskID)
@@ -261,6 +286,9 @@ func (d *Dispatcher) RevokeQueuedDispatch(ctx context.Context, taskID, attemptID
 	} else if affected != 1 {
 		if err := tx.Commit(); err != nil {
 			return err
+		}
+		if err := d.deleteBoundPod(ctx, podName, podUID); err != nil {
+			return fmt.Errorf("%w: task %s (pod cleanup: %v)", ErrStateConflict, taskID, err)
 		}
 		return fmt.Errorf("%w: task %s", ErrStateConflict, taskID)
 	}
@@ -304,6 +332,19 @@ func (d *Dispatcher) RevokeQueuedDispatch(ctx context.Context, taskID, attemptID
 	}
 	if d.broker != nil {
 		d.broker.Notify(taskID)
+	}
+	return d.deleteBoundPod(ctx, podName, podUID)
+}
+
+// deleteBoundPod removes a Pod that was already created for a cancelled
+// attempt, addressed by name and UID so a same-named replacement is never
+// touched. An attempt with no recorded Pod is a no-op.
+func (d *Dispatcher) deleteBoundPod(ctx context.Context, podName, podUID sql.NullString) error {
+	if !podName.Valid || podName.String == "" || !podUID.Valid || podUID.String == "" {
+		return nil
+	}
+	if err := d.pods.DeletePodByUID(ctx, podName.String, podUID.String); err != nil {
+		return fmt.Errorf("dispatch: delete pod %s for cancelled attempt: %w", podName.String, err)
 	}
 	return nil
 }
@@ -390,7 +431,37 @@ func (d *Dispatcher) SendCreateOrRecover(ctx context.Context, taskID, attemptID 
 	}
 	defer tx.Rollback()
 
+	// Re-check the task inside the binding transaction: a cancel may have
+	// committed after the guard above but before this bind.
+	var currentTaskStatus string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM tasks WHERE id = ?`, taskID).Scan(&currentTaskStatus); err != nil {
+		return PodRecord{}, err
+	}
+	if currentTaskStatus != string(contract.TaskStatusQueued) {
+		if err := store.TransitionAttemptWithFence(ctx, tx, taskID, attemptID, fence, contract.AttemptStatusLaunchFailed); err != nil {
+			_ = tx.Rollback()
+			return PodRecord{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return PodRecord{}, err
+		}
+		name := sql.NullString{String: rec.Name, Valid: rec.Name != ""}
+		uid := sql.NullString{String: rec.UID, Valid: rec.UID != ""}
+		if cleanupErr := d.deleteBoundPod(ctx, name, uid); cleanupErr != nil {
+			return PodRecord{}, fmt.Errorf("dispatch: task %s left queued before bind (late pod cleanup: %v)", taskID, cleanupErr)
+		}
+		return PodRecord{}, fmt.Errorf("%w: task %s left queued before bind", ErrDispatchRevoked, taskID)
+	}
 	if err := store.TransitionAttemptWithFence(ctx, tx, taskID, attemptID, fence, contract.AttemptStatusBound); err != nil {
+		// The cancel path may have committed between the guard above and this
+		// binding. The Pod this call created is then unowned: delete it by UID
+		// (and its attempt Secret) instead of leaking a Worker nobody can reach.
+		_ = tx.Rollback()
+		name := sql.NullString{String: rec.Name, Valid: rec.Name != ""}
+		uid := sql.NullString{String: rec.UID, Valid: rec.UID != ""}
+		if cleanupErr := d.deleteBoundPod(ctx, name, uid); cleanupErr != nil {
+			return PodRecord{}, fmt.Errorf("%w (late pod cleanup: %v)", err, cleanupErr)
+		}
 		return PodRecord{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE attempts SET pod_uid = ? WHERE id = ?`, rec.UID, attemptID); err != nil {
@@ -409,6 +480,25 @@ func (d *Dispatcher) SendCreateOrRecover(ctx context.Context, taskID, attemptID 
 	}
 	if err := tx.Commit(); err != nil {
 		return PodRecord{}, err
+	}
+	// A cancel may have committed while this transaction was still open; then
+	// the binding above can land after the cancel's own pod cleanup. Re-check
+	// and compensate so the Worker is not left running unowned.
+	var finalTaskStatus string
+	if err := d.db.QueryRowContext(ctx, `SELECT status FROM tasks WHERE id = ?`, taskID).Scan(&finalTaskStatus); err == nil && finalTaskStatus != string(contract.TaskStatusQueued) {
+		ctx2, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		cx, err := d.db.BeginTx(ctx2, nil)
+		if err == nil {
+			_ = store.TransitionAttemptWithFence(ctx2, cx, taskID, attemptID, fence, contract.AttemptStatusAbandoned)
+			_ = cx.Commit()
+		}
+		name := sql.NullString{String: rec.Name, Valid: rec.Name != ""}
+		uid := sql.NullString{String: rec.UID, Valid: rec.UID != ""}
+		if cleanupErr := d.deleteBoundPod(ctx2, name, uid); cleanupErr != nil {
+			return PodRecord{}, fmt.Errorf("dispatch: task %s left queued after bind (late pod cleanup: %v)", taskID, cleanupErr)
+		}
+		return PodRecord{}, fmt.Errorf("%w: task %s left queued after bind", ErrDispatchRevoked, taskID)
 	}
 	return rec, nil
 }

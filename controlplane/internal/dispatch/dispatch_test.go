@@ -298,3 +298,80 @@ func TestEgressPolicy(t *testing.T) {
 		t.Fatal("cloud metadata endpoint must be denied")
 	}
 }
+
+// Task 23: a queued task whose dispatch already created a Pod is the normal
+// real-entry case, because dispatch runs right after the 202. Cancelling it
+// must fence the bound attempt and delete that Pod by UID, not leave a Worker
+// running for a task nobody can observe.
+func TestRevokeQueuedDispatchCleansUpBoundPod(t *testing.T) {
+	const taskID, attemptID = "tsk_q_pod", "att_q_pod"
+	db := seedDispatchDB(t, taskID)
+	pods := newFakePodClient()
+	disp := dispatch.NewDispatcher(db.Handle, events.NewBroker(), pods)
+	ctx := context.Background()
+
+	if _, err := disp.CommitLaunchIntent(ctx, taskID, attemptID, "omo-worker:v1"); err != nil {
+		t.Fatalf("commit intent: %v", err)
+	}
+	rec, err := disp.SendCreateOrRecover(ctx, taskID, attemptID)
+	if err != nil {
+		t.Fatalf("create pod: %v", err)
+	}
+	if rec.Name == "" || rec.UID == "" || pods.createCalls != 1 {
+		t.Fatalf("create result = %+v, calls = %d; want one bound pod", rec, pods.createCalls)
+	}
+
+	if err := disp.RevokeQueuedDispatch(ctx, taskID, attemptID); err != nil {
+		t.Fatalf("revoke bound queued dispatch: %v", err)
+	}
+
+	var taskStatus, attemptStatus string
+	if err := db.Handle.QueryRow(`SELECT status FROM tasks WHERE id = ?`, taskID).Scan(&taskStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Handle.QueryRow(`SELECT status FROM attempts WHERE id = ?`, attemptID).Scan(&attemptStatus); err != nil {
+		t.Fatal(err)
+	}
+	if taskStatus != "cancelled" || attemptStatus != "abandoned" {
+		t.Fatalf("cancel of a bound attempt = task %s / attempt %s, want cancelled / abandoned", taskStatus, attemptStatus)
+	}
+	if pods.deleteCalls != 1 {
+		t.Fatalf("delete calls = %d, want the dispatched pod removed once", pods.deleteCalls)
+	}
+	if _, exists := pods.pods[rec.Name]; exists {
+		t.Fatalf("pod %s still exists after the queued cancel", rec.Name)
+	}
+	var cancelEvents int
+	if err := db.Handle.QueryRow(`SELECT COUNT(*) FROM task_events WHERE task_id = ? AND type = 'task_cancelled'`, taskID).Scan(&cancelEvents); err != nil {
+		t.Fatal(err)
+	}
+	if cancelEvents != 1 {
+		t.Fatalf("task_cancelled events = %d, want exactly one", cancelEvents)
+	}
+}
+
+// A cancel that commits between the last pre-create guard and the Pod binding
+// leaves a Pod no attempt owns; dispatch must delete it with its UID instead of
+// leaking a running Worker.
+func TestLatePodAfterCancelIsDeleted(t *testing.T) {
+	const taskID, attemptID = "tsk_late", "att_late"
+	db := seedDispatchDB(t, taskID)
+	pods := newFakePodClient()
+	pods.onCreate = func(_ dispatch.PodSpec) {
+		_, _ = db.Handle.Exec(`UPDATE tasks SET status = 'cancelled', version = version + 1 WHERE id = ?`, taskID)
+	}
+	disp := dispatch.NewDispatcher(db.Handle, events.NewBroker(), pods)
+	ctx := context.Background()
+	if _, err := disp.CommitLaunchIntent(ctx, taskID, attemptID, "omo-worker:v1"); err != nil {
+		t.Fatalf("commit intent: %v", err)
+	}
+	if _, err := disp.SendCreateOrRecover(ctx, taskID, attemptID); err == nil {
+		t.Fatal("binding a cancelled attempt must fail")
+	}
+	if len(pods.pods) != 0 {
+		t.Fatalf("late Pod must be deleted, still present: %v", pods.pods)
+	}
+	if pods.deleteCalls != 1 {
+		t.Fatalf("delete calls = %d, want 1", pods.deleteCalls)
+	}
+}

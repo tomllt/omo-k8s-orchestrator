@@ -35,6 +35,43 @@ func TestOpenDatabaseSelectsDriver(t *testing.T) {
 		}
 	})
 
+	// The serving process writes through the dispatcher while API reads run on
+	// other pooled connections. Pin the connection pragmas that keep that safe:
+	// the default journal and lock behaviour answers SQLITE_BUSY immediately
+	// instead of waiting, and foreign keys are disabled by default in SQLite.
+	t.Run("sqlite: connection pragmas serve concurrent requests", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "pragmas.db")
+		db, err := openDatabase("sqlite:" + path)
+		if err != nil {
+			t.Fatalf("openDatabase(sqlite:) = %v, want nil", err)
+		}
+		t.Cleanup(func() { _ = db.close() })
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		var busy, foreignKeys int
+		if err := db.db.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&busy); err != nil {
+			t.Fatalf("read busy_timeout: %v", err)
+		}
+		if busy != 5000 {
+			t.Fatalf("busy_timeout = %d, want 5000 so a second writer waits instead of failing", busy)
+		}
+		if err := db.db.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&foreignKeys); err != nil {
+			t.Fatalf("read foreign_keys: %v", err)
+		}
+		if foreignKeys != 1 {
+			t.Fatalf("foreign_keys = %d, want 1 so the signed constraints are enforced", foreignKeys)
+		}
+		var journal string
+		if err := db.db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&journal); err != nil {
+			t.Fatalf("read journal_mode: %v", err)
+		}
+		if journal != "wal" {
+			t.Fatalf("journal_mode = %q, want wal so readers do not block on the writer", journal)
+		}
+	})
+
 	t.Run("postgres schemes construct without a server", func(t *testing.T) {
 		dsns := []string{
 			"postgres://user:pass@127.0.0.1:1/db",

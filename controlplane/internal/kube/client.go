@@ -302,6 +302,44 @@ func (c *Client) secretsURL(name string) string {
 	return u.String()
 }
 
+// ProxyRequest forwards a request through the Kubernetes API server's Pod
+// proxy to the Worker gateway. Every control plane uses this path so the
+// delivery works whether the control plane runs in the cluster or on a host
+// that cannot dial Pod IPs directly.
+func (c *Client) ProxyRequest(ctx context.Context, method, podName string, port int, path string, body any, headers map[string]string) (int, []byte, error) {
+	var reader io.Reader
+	if body != nil {
+		payload, err := json.Marshal(body)
+		if err != nil {
+			return 0, nil, fmt.Errorf("kube: marshal proxy body: %w", err)
+		}
+		reader = bytes.NewReader(payload)
+	}
+	u := *c.apiServer
+	u.Path = fmt.Sprintf("/api/v1/namespaces/%s/pods/%s:%d/proxy%s", c.namespace, podName, port, path)
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), reader)
+	if err != nil {
+		return 0, nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Accept", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, data, nil
+}
+
 func (c *Client) podsURL(name string) string {
 	u := *c.apiServer
 	u.Path = fmt.Sprintf("/api/v1/namespaces/%s/pods", c.namespace)
@@ -381,13 +419,35 @@ func (e *apiError) Error() string {
 
 func recordFrom(pod podBody) dispatch.PodRecord {
 	fence, _ := strconv.ParseInt(pod.Metadata.Labels["omo.dev/fence"], 10, 64)
-	return dispatch.PodRecord{
+	rec := dispatch.PodRecord{
 		Name:      pod.Metadata.Name,
 		UID:       pod.Metadata.UID,
 		Labels:    pod.Metadata.Labels,
 		AttemptID: pod.Metadata.Labels["omo.dev/attempt-id"],
 		Fence:     fence,
+		Phase:     pod.Status.Phase,
+		PodIP:     pod.Status.PodIP,
 	}
+	for _, c := range pod.Status.Conditions {
+		if c.Type == "PodScheduled" && c.Status == "True" {
+			rec.Scheduled = true
+		}
+	}
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.Ready {
+			rec.ContainerReady = true
+			rec.ImageReady = true
+		}
+		if w := cs.State.Waiting; w != nil {
+			switch w.Reason {
+			case "ErrImagePull", "InvalidImageName":
+				rec.ImagePullError = w.Reason
+			case "ContainerCreating", "ImagePullBackOff", "PodInitializing":
+				rec.ImagePulling = true
+			}
+		}
+	}
+	return rec
 }
 
 func boolPtr(b bool) *bool { return &b }
@@ -432,10 +492,30 @@ type secretBody struct {
 }
 
 type podBody struct {
-	APIVersion string      `json:"apiVersion"`
-	Kind       string      `json:"kind"`
-	Metadata   objectMeta  `json:"metadata"`
-	Spec       podSpecBody `json:"spec"`
+	APIVersion string        `json:"apiVersion"`
+	Kind       string        `json:"kind"`
+	Metadata   objectMeta    `json:"metadata"`
+	Spec       podSpecBody   `json:"spec"`
+	Status     podStatusBody `json:"status"`
+}
+
+type podStatusBody struct {
+	Phase      string `json:"phase"`
+	PodIP      string `json:"podIP"`
+	Conditions []struct {
+		Type   string `json:"type"`
+		Status string `json:"status"`
+	} `json:"conditions"`
+	ContainerStatuses []struct {
+		Name  string `json:"name"`
+		Image string `json:"image"`
+		Ready bool   `json:"ready"`
+		State struct {
+			Waiting *struct {
+				Reason string `json:"reason"`
+			} `json:"waiting"`
+		} `json:"state"`
+	} `json:"containerStatuses"`
 }
 
 type objectMeta struct {

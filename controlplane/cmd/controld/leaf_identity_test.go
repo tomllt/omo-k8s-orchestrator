@@ -72,6 +72,10 @@ func TestTaskSubmissionBindsPodAfterCreatingLeafIdentitySecret(t *testing.T) {
 			pod.Metadata.UID = "worker-uid"
 			_ = json.NewEncoder(w).Encode(pod)
 		default:
+			if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, ns+"/pods/") {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 			t.Errorf("unexpected Kubernetes request: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
 		}

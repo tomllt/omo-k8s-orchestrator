@@ -410,3 +410,33 @@ func TestGetAndDelete404MapToNotFoundAndNilError(t *testing.T) {
 		t.Fatalf("DeletePodByUID 404: %v", err)
 	}
 }
+
+func TestRecordFromMapsPodStatusFacts(t *testing.T) {
+	rec := recordFrom(podBody{
+		Metadata: objectMeta{Name: "p", UID: "u", Labels: map[string]string{"omo.dev/fence": "2"}},
+		Status: podStatusBody{
+			Phase: "Running",
+			PodIP: "10.0.0.9",
+			Conditions: []struct {
+				Type   string `json:"type"`
+				Status string `json:"status"`
+			}{{Type: "PodScheduled", Status: "True"}},
+			ContainerStatuses: []struct {
+				Name  string `json:"name"`
+				Image string `json:"image"`
+				Ready bool   `json:"ready"`
+				State struct {
+					Waiting *struct {
+						Reason string `json:"reason"`
+					} `json:"waiting"`
+				} `json:"state"`
+			}{{Name: "worker", Ready: true}},
+		},
+	})
+	if !rec.Scheduled || !rec.ContainerReady || !rec.ImageReady {
+		t.Fatalf("ready pod must report scheduled/container/image readiness: %+v", rec)
+	}
+	if rec.Phase != "Running" || rec.PodIP != "10.0.0.9" || rec.Fence != 2 {
+		t.Fatalf("record = %+v", rec)
+	}
+}

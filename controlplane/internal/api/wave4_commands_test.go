@@ -390,3 +390,38 @@ func TestRejectedCancelRevertsToRunning(t *testing.T) {
 		t.Fatalf("a proven rejected cancel must revert the task to running: task=%s cmd=%s rejEv=%d note=%s", taskSt, cmdSt, rejEv, notePayload)
 	}
 }
+
+// Task 23: a real submission already has its initial attempt (and usually a
+// Pod) before the task is cancelled, so the queued cancel must hand that
+// attempt to the dispatcher for revocation and cleanup instead of leaving it
+// dispatched.
+func TestCancelQueuedRevokesDispatchedAttempt(t *testing.T) {
+	db, _ := newTestPlatform(t)
+	seedUser(t, db, "u23b", "u23b@example.test")
+	seedProjectWithMember(t, db, "prj_23b", "active", 2, "u23b", "owner")
+	_, _ = db.Handle.Exec(`INSERT INTO tasks (id, project_id, status, version, template_id, template_version, template_hash) VALUES ('tsk_23b', 'prj_23b', 'queued', 1, 't', '1', 'h')`)
+	_, _ = db.Handle.Exec(`INSERT INTO attempts (id, task_id, fence, status) VALUES ('att_23b', 'tsk_23b', 1, 'bound')`)
+
+	var gotTask, gotAttempt, gotCmd string
+	srv := api.NewServer(db.Handle, events.NewBroker(), api.ServerOptions{
+		CancelDispatcher: func(_ context.Context, taskID, attemptID, commandID string) error {
+			gotTask, gotAttempt, gotCmd = taskID, attemptID, commandID
+			return nil
+		},
+	})
+
+	rr := doJSON(t, srv, http.MethodPost, "/api/v1/tasks/tsk_23b/commands", api.Caller{UserID: "u23b"}, nil, map[string]any{
+		"commandId": "cmd_23b", "type": "cancel",
+	})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("cancel queued got %d: %s", rr.Code, rr.Body.String())
+	}
+	if gotTask != "tsk_23b" || gotAttempt != "att_23b" || gotCmd != "cmd_23b" {
+		t.Fatalf("CancelDispatcher got (%q, %q, %q), want the cancelled task's bound attempt", gotTask, gotAttempt, gotCmd)
+	}
+	var status string
+	_ = db.Handle.QueryRow(`SELECT status FROM tasks WHERE id = 'tsk_23b'`).Scan(&status)
+	if status != "cancelled" {
+		t.Fatalf("task status = %s, want cancelled", status)
+	}
+}

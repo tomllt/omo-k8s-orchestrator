@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -161,6 +162,15 @@ func (s *Server) handlePostCommand(w http.ResponseWriter, r *http.Request, calle
 
 		// Task 23: queued -> atomically record command (empty expected binding), cancel task, release repo_locks, emit task_cancelled, audit with commandId; 0 attempts.
 		if contract.TaskStatus(taskStatus) == contract.TaskStatusQueued {
+			// A real submission already committed its attempt and may have created
+			// the Worker Pod before the task leaves 'queued' (dispatch runs right
+			// after 202). The cancel must fence that attempt and clean the Pod up
+			// after the cancellation commits, or a cancelled task keeps running a
+			// Worker nobody can reach.
+			var queuedAttempt sql.NullString
+			_ = s.db.QueryRowContext(r.Context(),
+				`SELECT id FROM attempts WHERE task_id = ? ORDER BY fence ASC LIMIT 1`, taskID).Scan(&queuedAttempt)
+
 			now := time.Now().UTC().Format(time.RFC3339Nano)
 			tx, err := s.db.BeginTx(r.Context(), nil)
 			if err != nil {
@@ -226,6 +236,16 @@ func (s *Server) handlePostCommand(w http.ResponseWriter, r *http.Request, calle
 			}
 			if s.broker != nil {
 				s.broker.Notify(taskID)
+			}
+			if queuedAttempt.Valid && queuedAttempt.String != "" && s.opts.CancelDispatcher != nil {
+				// The task is already cancelled, so RevokeQueuedDispatch commits the
+				// attempt revocation and Pod cleanup and reports ErrStateConflict
+				// for the transition it did not perform; that sentinel is expected
+				// here and only a real failure is worth a log line.
+				if dispatchErr := s.opts.CancelDispatcher(r.Context(), taskID, queuedAttempt.String, cmdID); dispatchErr != nil {
+					slog.Warn("queued cancel could not revoke or clean up the dispatched attempt",
+						"taskId", taskID, "attemptId", queuedAttempt.String, "err", dispatchErr)
+				}
 			}
 			writeJSON(w, http.StatusOK, CommandReceipt{
 				CommandID:      cmdID,

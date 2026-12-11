@@ -184,3 +184,38 @@ func TestStartConfigFromEnvAcceptsWellFormedURLs(t *testing.T) {
 		}
 	})
 }
+
+// TestPlatformAdminAllowlistIsTrustedConfig pins the PLATFORM_ADMIN_USER_IDS
+// contract: the platform role comes only from the signed deployment allowlist,
+// blank entries are ignored, and an unset or blank variable authorizes nobody.
+func TestPlatformAdminAllowlistIsTrustedConfig(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want map[string]bool
+	}{
+		{name: "unset", raw: "", want: nil},
+		{name: "blank entries only", raw: " , \t, ", want: nil},
+		{name: "one id", raw: "usr_admin", want: map[string]bool{"usr_admin": true}},
+		{name: "trimmed list", raw: " usr_admin ,, usr_sre ", want: map[string]bool{"usr_admin": true, "usr_sre": true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", "sqlite::memory:")
+			t.Setenv("PLATFORM_ADMIN_USER_IDS", tc.raw)
+
+			cfg, err := startConfigFromEnv()
+			if err != nil {
+				t.Fatalf("startConfigFromEnv() error = %v, want nil", err)
+			}
+			if len(cfg.platformAdminIDs) != len(tc.want) {
+				t.Fatalf("platformAdminIDs = %v, want %v", cfg.platformAdminIDs, tc.want)
+			}
+			for id := range tc.want {
+				if !cfg.platformAdminIDs[id] {
+					t.Fatalf("platformAdminIDs = %v, missing %q", cfg.platformAdminIDs, id)
+				}
+			}
+		})
+	}
+}

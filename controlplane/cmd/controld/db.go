@@ -63,7 +63,14 @@ func openDatabase(dsn string) (dbHandle, error) {
 		if path == "" {
 			return dbHandle{}, errors.New("DATABASE_URL has an empty sqlite: path")
 		}
-		db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?mode=rwc")
+		// A serving process has concurrent readers and the dispatch writer on
+		// separate pooled connections, so the file needs WAL plus a busy timeout:
+		// without them a second request fails immediately with SQLITE_BUSY
+		// instead of waiting for the writer. Foreign keys are off by default in
+		// SQLite, so they must be enabled explicitly for the signed constraints.
+		dsn := "file:" + filepath.ToSlash(path) +
+			"?mode=rwc&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+		db, err := sql.Open("sqlite", dsn)
 		if err != nil {
 			return dbHandle{}, err
 		}

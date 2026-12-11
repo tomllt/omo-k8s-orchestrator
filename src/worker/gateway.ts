@@ -204,7 +204,8 @@ export class WorkerGatewayServer {
   private checkAuth(req: Request): Response | null {
     if (!this.opts.apiToken) return null
     const auth = req.headers.get("authorization") ?? ""
-    if (auth !== `Bearer ${this.opts.apiToken}`) {
+    const relayed = req.headers.get("x-omo-worker-token") ?? ""
+    if (auth !== `Bearer ${this.opts.apiToken}` && relayed !== this.opts.apiToken) {
       return Response.json({ error: "unauthorized" }, { status: 401 })
     }
     return null

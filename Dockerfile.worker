@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1.7
 FROM oven/bun:1.4.5-alpine
 WORKDIR /app
+# Senpi's host supervisor identifies the daemon process with `ps -o stat=,lstart= -p <pid>`;
+# BusyBox ps in the base image rejects `-p`, so the daemon handshake dies at startup.
+RUN apk add --no-cache procps
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 COPY src/worker ./src/worker
